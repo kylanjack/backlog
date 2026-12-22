@@ -652,13 +652,18 @@
     <div id="anime-list"></div>
   </section>
   <section class="panel" id="panel-manga">
-    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'manga', 'done')">+ ADD MANGA</button>
-    <div class="chips" data-lib-sort="manga">
-      <button class="chip active" data-sort="recent">Recent</button>
-      <button class="chip" data-sort="rating">Top rated</button>
-      <button class="chip" data-sort="az">A-Z</button>
+    <div class="stats">
+      <div class="stat"><span class="stat-label">Reading</span><span class="stat-value c" id="mg-reading">0</span></div>
+      <div class="stat"><span class="stat-label">Up next</span><span class="stat-value y" id="mg-next">0</span></div>
+      <div class="stat"><span class="stat-label">Finished</span><span class="stat-value g" id="mg-done">0</span></div>
+      <div class="stat"><span class="stat-label" id="mg-year-label">This year</span><span class="stat-value" id="mg-year">0</span></div>
     </div>
-    <div class="lib-count" id="manga-count"></div>
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'manga', 'tbr')">+ ADD MANGA</button>
+    <div class="chips" id="manga-chips">
+      <button class="chip active" data-mf="all">All</button>
+      <button class="chip" data-mf="physical">Physical</button>
+      <button class="chip" data-mf="digital">Digital</button>
+    </div>
     <div id="manga-list"></div>
   </section>
   <section class="panel" id="panel-tbr">
@@ -735,7 +740,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.1</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.2</span>
     </div>
   </section>
 
@@ -757,6 +762,17 @@
       <input class="add-input" id="lib-title" type="text" maxlength="160" autocomplete="off" autocorrect="off" placeholder="Start typing to search">
       <div class="suggest" id="lib-suggest"></div>
       <div id="lib-picked"></div>
+      <div id="lib-manga-fields">
+        <label class="field-label" for="lib-author">Author (optional)</label>
+        <input class="add-input" id="lib-author" type="text" maxlength="120" autocomplete="off" placeholder="Author">
+        <span class="field-label">Format</span>
+        <div class="seg" id="lib-format">
+          <button type="button" data-v="physical">Physical</button>
+          <button type="button" data-v="digital">Digital</button>
+        </div>
+        <label class="field-label" for="lib-chapters">Chapters (optional)</label>
+        <input class="add-input" id="lib-chapters" type="number" inputmode="numeric" min="1" max="5000" placeholder="120">
+      </div>
       <span class="field-label">Cover photo</span>
       <div class="cover-row">
         <div id="lib-cover-preview"></div>
@@ -1912,8 +1928,87 @@
       </div>`;
   }
 
+  // ----- Manga tab: same layout as the Books tab -----
+  let mangaFilter = 'all';
+  const MANGA_BTNS = [['tbr', ICONS.box, 'Up next'], ['current', ICONS.play, 'Reading'], ['done', ICONS.check, 'Finished']];
+  const chLabel = x => x.total ? `CH ${x.current || 0} / ${x.total}` : `CH ${x.current || 0}`;
+  const chPct = x => x.total ? Math.min(100, Math.round((x.current || 0) / x.total * 100)) : 0;
+
+  function mangaCard(x) {
+    const L = listOf(x);
+    const lead = (name, pic) => name || safeCover(pic)
+      ? `<span class="lead">${safeCover(pic) ? `<img src="${esc(pic)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${esc(name || '')}</span>` : '';
+    const leads = lead(x.lead1, x.lead1Photo) + lead(x.lead2, x.lead2Photo);
+    const prog = L !== 'current' ? '' : `
+      <div class="prog">
+        <button class="prog-num" data-act="ch-set" aria-label="Set chapter">${chLabel(x)}</button>
+        <button class="prog-btn plus" data-act="ch-step" aria-label="One more chapter">+1 CH</button>
+      </div>
+      ${x.total ? `<div class="prog-bar"><i style="width:${chPct(x)}%"></i></div>` : ''}`;
+    return `
+      <div class="card ${L === 'done' ? 'is-done' : ''}" data-id="${esc(x.id)}">
+        <div class="card-top">
+          ${safeCover(x.cover) ? `<img class="cover" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+          <div class="card-main">
+            <div class="tags">
+              <span class="tag ${x.format === 'digital' ? 'audio' : 'physical'}">${x.format === 'digital' ? 'Digital' : 'Physical'}</span>
+              ${L === 'done' && x.finishedAt ? `<span class="tag">${shortDate(x.finishedAt)}</span>` : ''}
+            </div>
+            <div class="card-title">${esc(x.title)}</div>
+            ${x.author ? `<div class="card-sub">${esc(x.author)}</div>` : ''}
+            ${leads ? `<div class="lib-leads">${leads}</div>` : ''}
+            ${L === 'done' ? `<div class="hearts">${heartsHtml(x.rating, 'rate')}</div>` : ''}
+            ${x.thoughts ? `<div class="lib-thoughts ${openThoughts.has(x.id) ? 'open' : ''}" data-act="more">${esc(x.thoughts)}</div>` : ''}
+          </div>
+          ${delBtn('lib', x.id)}
+        </div>
+        ${prog}
+        <div class="card-foot">
+          <span class="card-len">${x.total ? `<span>${x.total}</span> CH · ` : ''}<button class="text-btn" type="button" data-act="edit">EDIT</button></span>
+          <div class="status">
+            ${MANGA_BTNS.map(([v, icon, label]) =>
+              `<button class="st ${L === v ? 'active' : ''}" data-act="mstatus" data-state="${v === 'tbr' ? 'want' : v === 'current' ? 'reading' : 'finished'}" data-v="${v}" aria-label="${label}">${icon}</button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function setMangaList(x, list) {
+    const was = listOf(x);
+    x.list = list; x.tbr = list === 'tbr';
+    if (list === 'done' && was !== 'done') { x.finishedAt = Date.now(); if (x.total) x.current = x.total; }
+    if (list !== 'done') x.finishedAt = null;
+    if (list === 'current' && was !== 'current') x.startedAt = Date.now();
+  }
+
+  function renderManga() {
+    const all = library.filter(x => x.kind === 'manga');
+    const list = all.filter(x => mangaFilter === 'all' || (mangaFilter === 'digital' ? x.format === 'digital' : x.format !== 'digital'));
+    const by = l => list.filter(x => listOf(x) === l);
+    const html =
+      section('sec-active', 'Reading', by('current').sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)), mangaCard) +
+      section('sec-next', 'Up next', by('tbr').sort((a, b) => (b.added || 0) - (a.added || 0)), mangaCard) +
+      section('sec-done', 'Finished', by('done').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0)), mangaCard);
+    document.getElementById('manga-list').innerHTML = html || '<div class="empty">No manga yet</div>';
+    const year = new Date().getFullYear();
+    document.getElementById('mg-reading').textContent = all.filter(x => listOf(x) === 'current').length;
+    document.getElementById('mg-next').textContent = all.filter(x => listOf(x) === 'tbr').length;
+    document.getElementById('mg-done').textContent = all.filter(x => listOf(x) === 'done').length;
+    document.getElementById('mg-year-label').textContent = 'Read in ' + year;
+    document.getElementById('mg-year').textContent = all.filter(x =>
+      listOf(x) === 'done' && x.finishedAt && new Date(x.finishedAt).getFullYear() === year).length;
+  }
+  document.getElementById('manga-chips').addEventListener('click', e => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    document.querySelectorAll('#manga-chips .chip').forEach(x => x.classList.toggle('active', x === c));
+    mangaFilter = c.dataset.mf;
+    renderManga();
+  });
+
   function renderLibrary() {
-    ['anime', 'manga'].forEach(kind => {
+    renderManga();
+    ['anime'].forEach(kind => {
       const now = libItems(kind, 'current').sort((a, b) => (b.startedAt || b.added || 0) - (a.startedAt || a.added || 0));
       const list = sortLib(libItems(kind, 'done'), libSort[kind]);
       const done = kind === 'anime' ? 'watched' : 'read';
@@ -1934,7 +2029,7 @@
   }
 
   ['anime', 'manga', 'tbr'].forEach(k => document.getElementById(k + '-list').addEventListener('click', e => {
-    const card = e.target.closest('.lib-card');
+    const card = e.target.closest('.lib-card, .card');
     if (!card) return;
     const x = library.find(i => i.id === card.dataset.id);
     if (!x) return;
@@ -1946,6 +2041,19 @@
     }
     const act = e.target.closest('[data-act]');
     if (!act) return;
+    if (act.dataset.act === 'mstatus') { setMangaList(x, act.dataset.v); save(LIB_KEY, library); renderLibrary(); return; }
+    if (act.dataset.act === 'ch-step' || act.dataset.act === 'ch-set') {
+      let n;
+      if (act.dataset.act === 'ch-step') n = (x.current || 0) + 1;
+      else {
+        const v = prompt('Chapter you are on', x.current || 0);
+        if (v === null || toInt(v) === null) return;
+        n = toInt(v);
+      }
+      x.current = Math.max(0, x.total ? Math.min(n, x.total) : n);
+      if (x.total && x.current === x.total) setMangaList(x, 'done');
+      save(LIB_KEY, library); renderLibrary(); return;
+    }
     if (act.dataset.act === 'more') { openThoughts.has(x.id) ? openThoughts.delete(x.id) : openThoughts.add(x.id); renderLibrary(); }
     else if (act.dataset.act === 'edit') openLibEditor(x.id);
     else if (act.dataset.act === 'finish') openLibEditor(x.id, null, 'done');
@@ -1990,8 +2098,12 @@
       p1: x ? x.lead1Photo || null : null,
       p2: x ? x.lead2Photo || null : null,
       rating: x ? (x.rating || 0) : 0,
-      aniId: x ? x.aniId : null
+      aniId: x ? x.aniId : null,
+      format: x && x.format === 'digital' ? 'digital' : 'physical'
     };
+    document.getElementById('lib-author').value = x ? (x.author || '') : '';
+    document.getElementById('lib-chapters').value = x && x.total ? x.total : '';
+    setSeg('lib-format', libEdit.format);
     document.getElementById('lib-sheet-title').textContent = x
       ? (listOf(x) !== 'done' && want === 'done' ? 'Finished it!' : 'Edit')
       : (libEdit.list === 'tbr' ? 'Add to TBR' : 'Add ' + libEdit.kind);
@@ -2004,6 +2116,7 @@
     setSeg('lib-kind', libEdit.kind);
     setSeg('lib-list', libEdit.list);
     document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
+    document.getElementById('lib-manga-fields').style.display = libEdit.kind === 'manga' ? '' : 'none';
     drawLeadPics();
     lookups.lib.clear();
     drawLibCover(); drawLibHearts();
@@ -2017,6 +2130,11 @@
     const b = e.target.closest('button'); if (!b || !libEdit) return;
     libEdit.kind = b.dataset.v; setSeg('lib-kind', b.dataset.v); lookups.lib.rerun();
     document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
+    document.getElementById('lib-manga-fields').style.display = libEdit.kind === 'manga' ? '' : 'none';
+  });
+  document.getElementById('lib-format').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !libEdit) return;
+    libEdit.format = b.dataset.v; setSeg('lib-format', b.dataset.v);
   });
   document.getElementById('lib-list').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !libEdit) return;
@@ -2088,7 +2206,8 @@
   async function searchAniLib(q, signal) {
     const type = libEdit && libEdit.kind === 'manga' ? 'MANGA' : 'ANIME';
     const data = await anilist(`query ($s: String, $t: MediaType) { Page(perPage: 8) { media(search: $s, type: $t, sort: SEARCH_MATCH) {
-      id title { english romaji } format seasonYear startDate { year } coverImage { large medium }
+      id title { english romaji } format seasonYear startDate { year } coverImage { large medium } chapters volumes
+      staff(perPage: 3, sort: [RELEVANCE]) { edges { role node { name { full } } } }
       characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } image { medium } } } } } }`, { s: q, t: type }, signal);
     const list = (data && data.Page && data.Page.media) || [];
     return list.map(m => ({
@@ -2096,12 +2215,20 @@
       image: (m.coverImage && (m.coverImage.large || m.coverImage.medium)) || null,
       leads: ((m.characters && m.characters.nodes) || []).filter(c => c.name && c.name.full).slice(0, 2)
         .map(c => ({ name: c.name.full, photo: c.image && c.image.medium })),
-      meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format].filter(Boolean).join(' · ')
+      chapters: m.chapters || null,
+      author: (((m.staff && m.staff.edges) || []).find(e => /story|art|original/i.test(e.role || '')) || {}).node
+        ? ((m.staff.edges.find(e => /story|art|original/i.test(e.role || ''))).node.name.full) : '',
+      meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format, m.chapters ? m.chapters + ' ch' : ''].filter(Boolean).join(' · ')
     })).filter(r => r.title);
   }
   function pickAniLib(r) {
     if (!libEdit) return r;
     if (r.image) { libEdit.cover = r.image; drawLibCover(); }
+    if (libEdit.kind === 'manga') {
+      const a = document.getElementById('lib-author'), c = document.getElementById('lib-chapters');
+      if (!a.value && r.author) a.value = r.author;
+      if (!c.value && r.chapters) c.value = r.chapters;
+    }
     libEdit.aniId = r.id;
     [1, 2].forEach(n => {
       const L = r.leads[n - 1];
@@ -2132,6 +2259,12 @@
       thoughts: document.getElementById('lib-thoughts').value.trim(),
       aniId: libEdit.aniId || null
     };
+    if (libEdit.kind === 'manga') {
+      const ch = toInt(document.getElementById('lib-chapters').value);
+      fields.author = document.getElementById('lib-author').value.trim();
+      fields.format = libEdit.format;
+      fields.total = ch > 0 ? Math.min(ch, 5000) : null;
+    }
     if (libEdit.id) {
       const x = library.find(i => i.id === libEdit.id);
       if (x) {
@@ -2146,7 +2279,7 @@
         finishedAt: fields.list === 'done' ? now : null, startedAt: fields.list === 'current' ? now : null }, fields));
     }
     save(LIB_KEY, library);
-    const goTo = fields.list === 'tbr' ? 'tbr' : fields.kind;
+    const goTo = fields.kind === 'manga' ? 'manga' : fields.list === 'tbr' ? 'tbr' : fields.kind;
     closeLibEditor();
     renderLibrary();
     setTab(goTo);
