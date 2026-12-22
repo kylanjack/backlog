@@ -642,13 +642,13 @@
 
   <!-- ===== ANIME + MANGA LIBRARY ===== -->
   <section class="panel" id="panel-anime">
-    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'anime', 'done')">+ ADD ANIME</button>
-    <div class="chips" data-lib-sort="anime">
-      <button class="chip active" data-sort="recent">Recent</button>
-      <button class="chip" data-sort="rating">Top rated</button>
-      <button class="chip" data-sort="az">A-Z</button>
+    <div class="stats">
+      <div class="stat"><span class="stat-label">Watching</span><span class="stat-value c" id="an-watching">0</span></div>
+      <div class="stat"><span class="stat-label">Up next</span><span class="stat-value y" id="an-next">0</span></div>
+      <div class="stat"><span class="stat-label">Done</span><span class="stat-value g" id="an-done">0</span></div>
+      <div class="stat"><span class="stat-label">Hours left</span><span class="stat-value" id="an-hours">0</span></div>
     </div>
-    <div class="lib-count" id="anime-count"></div>
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'anime', 'tbr')">+ ADD ANIME</button>
     <div id="anime-list"></div>
   </section>
   <section class="panel" id="panel-manga">
@@ -740,7 +740,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.2</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.3</span>
     </div>
   </section>
 
@@ -772,6 +772,10 @@
         </div>
         <label class="field-label" for="lib-chapters">Chapters (optional)</label>
         <input class="add-input" id="lib-chapters" type="number" inputmode="numeric" min="1" max="5000" placeholder="120">
+      </div>
+      <div id="lib-anime-fields">
+        <label class="field-label" for="lib-episodes">Episodes (optional)</label>
+        <input class="add-input" id="lib-episodes" type="number" inputmode="numeric" min="1" max="5000" placeholder="24">
       </div>
       <span class="field-label">Cover photo</span>
       <div class="cover-row">
@@ -1976,7 +1980,7 @@
   function setMangaList(x, list) {
     const was = listOf(x);
     x.list = list; x.tbr = list === 'tbr';
-    if (list === 'done' && was !== 'done') { x.finishedAt = Date.now(); if (x.total) x.current = x.total; }
+    if (list === 'done' && was !== 'done') { x.finishedAt = Date.now(); if (x.total) x.current = x.total; if (x.episodes) x.current = x.episodes; }
     if (list !== 'done') x.finishedAt = null;
     if (list === 'current' && was !== 'current') x.startedAt = Date.now();
   }
@@ -2006,20 +2010,73 @@
     renderManga();
   });
 
+  // ----- Anime tab: same layout as the Shows tab -----
+  const ANIME_BTNS = [['tbr', ICONS.box, 'Up next'], ['current', ICONS.play, 'Watching'], ['done', ICONS.check, 'Done']];
+  const animeHours = x => x.episodes ? x.episodes * (x.minutes || 24) / 60 : 0;
+  function animeHoursLeft(x) {
+    if (listOf(x) === 'done' || !x.episodes) return 0;
+    return animeHours(x) * Math.max(0, x.episodes - (x.current || 0)) / x.episodes;
+  }
+
+  function animeCard(x) {
+    const L = listOf(x);
+    const n = x.current || 0;
+    const lead = (name, pic) => name || safeCover(pic)
+      ? `<span class="lead">${safeCover(pic) ? `<img src="${esc(pic)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${esc(name || '')}</span>` : '';
+    const leads = lead(x.lead1, x.lead1Photo) + lead(x.lead2, x.lead2Photo);
+    const prog = L !== 'current' ? '' : `
+      <div class="prog">
+        <button class="prog-btn" data-act="ep-step" data-step="-1" aria-label="Back one episode">-1</button>
+        <button class="prog-num" data-act="ep-set" aria-label="Set episode">${epLabel(x, n)}</button>
+        <button class="prog-btn plus" data-act="ep-step" data-step="1" aria-label="Watched one more episode">+1 EP</button>
+      </div>
+      ${x.episodes ? `<div class="prog-bar"><i style="width:${Math.min(100, Math.round(n / x.episodes * 100))}%"></i></div>` : ''}`;
+    const hrs = animeHours(x);
+    return `
+      <div class="card ${L === 'done' ? 'is-done' : ''}" data-id="${esc(x.id)}">
+        <div class="card-top">
+          ${safeCover(x.cover) ? `<img class="cover" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+          <div class="card-main">
+            <div class="tags">
+              <span class="tag anime">Anime</span>
+              ${x.airing ? '<span class="tag airing">Airing</span>' : ''}
+              ${L === 'done' && x.finishedAt ? `<span class="tag">${shortDate(x.finishedAt)}</span>` : ''}
+            </div>
+            <div class="card-title">${esc(x.title)}</div>
+            ${leads ? `<div class="lib-leads">${leads}</div>` : ''}
+            ${L === 'done' ? `<div class="hearts">${heartsHtml(x.rating, 'rate')}</div>` : ''}
+            ${x.thoughts ? `<div class="lib-thoughts ${openThoughts.has(x.id) ? 'open' : ''}" data-act="more">${esc(x.thoughts)}</div>` : ''}
+          </div>
+          ${delBtn('lib', x.id)}
+        </div>
+        ${prog}
+        <div class="card-foot">
+          <span class="card-len">${isArr(x.seasons) && x.seasons.length > 1 ? `<span>${x.seasons.length}</span> SEASONS · ` : ''}${x.episodes ? `<span>${x.episodes}</span> EP` : '? EP'}${hrs ? ` · ~${Math.round(hrs)}H` : ''} · <button class="text-btn" type="button" data-act="edit">EDIT</button></span>
+          <div class="status">
+            ${ANIME_BTNS.map(([v, icon, label]) =>
+              `<button class="st ${L === v ? 'active' : ''}" data-act="mstatus" data-state="${v === 'tbr' ? 'not-started' : v === 'current' ? 'watching' : 'completed'}" data-v="${v}" aria-label="${label}">${icon}</button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderAnime() {
+    const all = library.filter(x => x.kind === 'anime');
+    const by = l => all.filter(x => listOf(x) === l);
+    const html =
+      section('sec-active', 'Watching', by('current').sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)), animeCard) +
+      section('sec-next', 'Up next', by('tbr').sort((a, b) => (b.added || 0) - (a.added || 0)), animeCard) +
+      section('sec-done', 'Done', by('done').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0)), animeCard);
+    document.getElementById('anime-list').innerHTML = html || '<div class="empty">No anime yet</div>';
+    document.getElementById('an-watching').textContent = by('current').length;
+    document.getElementById('an-next').textContent = by('tbr').length;
+    document.getElementById('an-done').textContent = by('done').length;
+    document.getElementById('an-hours').textContent = Math.round(all.reduce((a, x) => a + animeHoursLeft(x), 0));
+  }
+
   function renderLibrary() {
     renderManga();
-    ['anime'].forEach(kind => {
-      const now = libItems(kind, 'current').sort((a, b) => (b.startedAt || b.added || 0) - (a.startedAt || a.added || 0));
-      const list = sortLib(libItems(kind, 'done'), libSort[kind]);
-      const done = kind === 'anime' ? 'watched' : 'read';
-      document.getElementById(kind + '-count').textContent = [
-        now.length ? `${now.length} ${nowWord(kind).toLowerCase()}` : '', list.length ? `${list.length} ${done}` : ''
-      ].filter(Boolean).join(' · ');
-      document.getElementById(kind + '-list').innerHTML = (now.length || list.length)
-        ? (now.length ? `<div class="lib-sec">${nowWord(kind)} now</div>${now.map(libCard).join('')}` : '') +
-          (list.length ? `${now.length ? `<div class="lib-sec">${done === 'watched' ? 'Watched' : 'Read'}</div>` : ''}${list.map(libCard).join('')}` : '')
-        : `<div class="empty">Add your first ${kind}</div>`;
-    });
+    renderAnime();
     const tbr = library.filter(x => listOf(x) === 'tbr' && (tbrFilter === 'all' || x.kind === tbrFilter))
       .sort((a, b) => (b.added || 0) - (a.added || 0));
     document.getElementById('tbr-count').textContent = tbr.length ? tbr.length + ' waiting' : '';
@@ -2042,6 +2099,29 @@
     const act = e.target.closest('[data-act]');
     if (!act) return;
     if (act.dataset.act === 'mstatus') { setMangaList(x, act.dataset.v); save(LIB_KEY, library); renderLibrary(); return; }
+    if (act.dataset.act === 'ep-step' || act.dataset.act === 'ep-set') {
+      let n;
+      if (act.dataset.act === 'ep-step') n = (x.current || 0) + toInt(act.dataset.step);
+      else {
+        const cur = seasonOf(x, x.current || 0);
+        if (cur) {
+          const sv = prompt(`Season (1-${x.seasons.length})`, cur.season);
+          if (sv === null || toInt(sv) === null) return;
+          const sn = Math.min(Math.max(1, toInt(sv)), x.seasons.length);
+          const ev = prompt(`Episode in season ${sn} (0-${x.seasons[sn - 1]})`, sn === cur.season ? cur.ep : 0);
+          if (ev === null || toInt(ev) === null) return;
+          n = x.seasons.slice(0, sn - 1).reduce((a, v) => a + v, 0) + Math.min(Math.max(0, toInt(ev)), x.seasons[sn - 1]);
+        } else {
+          const v = prompt('Episode you are on', x.current || 0);
+          if (v === null || toInt(v) === null) return;
+          n = toInt(v);
+        }
+      }
+      x.current = Math.max(0, x.episodes ? Math.min(n, x.episodes) : n);
+      if (x.episodes && x.current === x.episodes && act.dataset.act === 'ep-step' && toInt(act.dataset.step) > 0) setMangaList(x, 'done');
+      else if (x.episodes && x.current === x.episodes && act.dataset.act === 'ep-set') setMangaList(x, 'done');
+      save(LIB_KEY, library); renderLibrary(); return;
+    }
     if (act.dataset.act === 'ch-step' || act.dataset.act === 'ch-set') {
       let n;
       if (act.dataset.act === 'ch-step') n = (x.current || 0) + 1;
@@ -2103,6 +2183,10 @@
     };
     document.getElementById('lib-author').value = x ? (x.author || '') : '';
     document.getElementById('lib-chapters').value = x && x.total ? x.total : '';
+    document.getElementById('lib-episodes').value = x && x.episodes ? x.episodes : '';
+    libEdit.seasons = x && isArr(x.seasons) ? x.seasons : null;
+    libEdit.minutes = x ? x.minutes || null : null;
+    libEdit.airing = x ? !!x.airing : false;
     setSeg('lib-format', libEdit.format);
     document.getElementById('lib-sheet-title').textContent = x
       ? (listOf(x) !== 'done' && want === 'done' ? 'Finished it!' : 'Edit')
@@ -2117,6 +2201,7 @@
     setSeg('lib-list', libEdit.list);
     document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
     document.getElementById('lib-manga-fields').style.display = libEdit.kind === 'manga' ? '' : 'none';
+    document.getElementById('lib-anime-fields').style.display = libEdit.kind === 'anime' ? '' : 'none';
     drawLeadPics();
     lookups.lib.clear();
     drawLibCover(); drawLibHearts();
@@ -2131,6 +2216,7 @@
     libEdit.kind = b.dataset.v; setSeg('lib-kind', b.dataset.v); lookups.lib.rerun();
     document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
     document.getElementById('lib-manga-fields').style.display = libEdit.kind === 'manga' ? '' : 'none';
+    document.getElementById('lib-anime-fields').style.display = libEdit.kind === 'anime' ? '' : 'none';
   });
   document.getElementById('lib-format').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !libEdit) return;
@@ -2207,22 +2293,49 @@
     const type = libEdit && libEdit.kind === 'manga' ? 'MANGA' : 'ANIME';
     const data = await anilist(`query ($s: String, $t: MediaType) { Page(perPage: 8) { media(search: $s, type: $t, sort: SEARCH_MATCH) {
       id title { english romaji } format seasonYear startDate { year } coverImage { large medium } chapters volumes
+      episodes duration status relations { edges { relationType node { id type format } } }
       staff(perPage: 3, sort: [RELEVANCE]) { edges { role node { name { full } } } }
       characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } image { medium } } } } } }`, { s: q, t: type }, signal);
-    const list = (data && data.Page && data.Page.media) || [];
+    let list = (data && data.Page && data.Page.media) || [];
+    if (type === 'ANIME') {
+      // Same rule as the Shows lookup: hide a later season when its earlier season is in the results.
+      const ids = new Set(list.map(m => m.id));
+      const pre = m => isLaterSeason(m) && ((m.relations && m.relations.edges) || [])
+        .find(e => e.relationType === 'PREQUEL' && e.node.type === 'ANIME' && SEASON_FORMATS.includes(e.node.format));
+      list = list.filter(m => { const p = pre(m); return !(p && ids.has(p.node.id) && SEASON_FORMATS.includes(m.format)); });
+    }
     return list.map(m => ({
-      id: m.id, title: aniTitle(m),
+      id: m.id, title: aniTitle(m), format: m.format,
+      episodes: m.episodes || null, minutes: m.duration || null, airing: m.status === 'RELEASING',
       image: (m.coverImage && (m.coverImage.large || m.coverImage.medium)) || null,
       leads: ((m.characters && m.characters.nodes) || []).filter(c => c.name && c.name.full).slice(0, 2)
         .map(c => ({ name: c.name.full, photo: c.image && c.image.medium })),
       chapters: m.chapters || null,
       author: (((m.staff && m.staff.edges) || []).find(e => /story|art|original/i.test(e.role || '')) || {}).node
         ? ((m.staff.edges.find(e => /story|art|original/i.test(e.role || ''))).node.name.full) : '',
-      meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format, m.chapters ? m.chapters + ' ch' : ''].filter(Boolean).join(' · ')
+      meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format, m.chapters ? m.chapters + ' ch' : '', m.episodes ? m.episodes + ' ep' : ''].filter(Boolean).join(' · ')
     })).filter(r => r.title);
   }
-  function pickAniLib(r) {
+  async function pickAniLib(r) {
     if (!libEdit) return r;
+    if (libEdit.kind === 'anime') {
+      let seasons = null, episodes = r.episodes, title = r.title, minutes = r.minutes, airing = r.airing;
+      if (SEASON_FORMATS.includes(r.format)) {
+        try {
+          const { root, chain } = await anilistSeasons(r.id);
+          if (chain.length > 1 && chain.every(m => m.episodes)) {
+            seasons = chain.map(m => m.episodes);
+            episodes = seasons.reduce((a, v) => a + v, 0);
+          }
+          title = aniTitle(root) || title;
+          minutes = root.duration || minutes;
+          airing = chain.some(m => m.status === 'RELEASING');
+        } catch (e) { r = Object.assign({}, r, { warn: 'Could not load all seasons: ' + e.message }); }
+      }
+      r = Object.assign({}, r, { title, episodes, seasons });
+      libEdit.seasons = seasons; libEdit.minutes = minutes; libEdit.airing = airing;
+      document.getElementById('lib-episodes').value = episodes || '';
+    }
     if (r.image) { libEdit.cover = r.image; drawLibCover(); }
     if (libEdit.kind === 'manga') {
       const a = document.getElementById('lib-author'), c = document.getElementById('lib-chapters');
@@ -2259,6 +2372,14 @@
       thoughts: document.getElementById('lib-thoughts').value.trim(),
       aniId: libEdit.aniId || null
     };
+    if (libEdit.kind === 'anime') {
+      const ep = toInt(document.getElementById('lib-episodes').value);
+      fields.episodes = ep > 0 ? Math.min(ep, 5000) : null;
+      const sum = isArr(libEdit.seasons) ? libEdit.seasons.reduce((a, v) => a + v, 0) : 0;
+      fields.seasons = fields.episodes && sum === fields.episodes ? libEdit.seasons : null;
+      fields.minutes = libEdit.minutes || null;
+      fields.airing = !!libEdit.airing;
+    }
     if (libEdit.kind === 'manga') {
       const ch = toInt(document.getElementById('lib-chapters').value);
       fields.author = document.getElementById('lib-author').value.trim();
@@ -2279,7 +2400,7 @@
         finishedAt: fields.list === 'done' ? now : null, startedAt: fields.list === 'current' ? now : null }, fields));
     }
     save(LIB_KEY, library);
-    const goTo = fields.kind === 'manga' ? 'manga' : fields.list === 'tbr' ? 'tbr' : fields.kind;
+    const goTo = fields.kind;
     closeLibEditor();
     renderLibrary();
     setTab(goTo);
