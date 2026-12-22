@@ -281,6 +281,19 @@
     background: var(--panel); color: var(--muted); box-shadow: inset 0 -3px 0 var(--panel-edge); cursor: pointer; }
   .file-btn input { display: none; }
   .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .lead-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .lead-row .add-input { flex: 1; min-width: 0; }
+  .lead-pic { width: 50px; height: 50px; flex-shrink: 0; border-radius: 50%; overflow: hidden; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; background: var(--panel); color: var(--muted);
+    box-shadow: inset 0 0 0 2px var(--panel-edge); font-family: var(--px); font-size: calc(18px * var(--fs)); position: relative; }
+  .lead-pic img { width: 100%; height: 100%; object-fit: cover; }
+  .lead-pic input { display: none; }
+  .lead-clear { font-family: var(--px); font-size: calc(11px * var(--fs)); color: var(--muted); min-height: 36px; padding: 0 4px; }
+  .lib-leads { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  .lead { display: inline-flex; align-items: center; gap: 6px; }
+  .lead img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px var(--panel-edge); }
+  .lib-sec { font-family: var(--px); font-size: calc(13px * var(--fs)); color: var(--t-accent); margin: 14px 0 8px; }
+  .lib-sec:first-child { margin-top: 0; }
   html[data-theme="sakura"] .card, html[data-theme="sakura"] .stat, html[data-theme="sakura"] .set-group,
   html[data-theme="sakura"] .item, html[data-theme="sakura"] .big-form, html[data-theme="sakura"] .res { border-radius: 14px; }
   html[data-theme="sakura"] .add-btn, html[data-theme="sakura"] .chip, html[data-theme="sakura"] .tab,
@@ -629,7 +642,7 @@
 
   <!-- ===== ANIME + MANGA LIBRARY ===== -->
   <section class="panel" id="panel-anime">
-    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'anime', false)">+ ADD ANIME</button>
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'anime', 'done')">+ ADD ANIME</button>
     <div class="chips" data-lib-sort="anime">
       <button class="chip active" data-sort="recent">Recent</button>
       <button class="chip" data-sort="rating">Top rated</button>
@@ -639,7 +652,7 @@
     <div id="anime-list"></div>
   </section>
   <section class="panel" id="panel-manga">
-    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'manga', false)">+ ADD MANGA</button>
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'manga', 'done')">+ ADD MANGA</button>
     <div class="chips" data-lib-sort="manga">
       <button class="chip active" data-sort="recent">Recent</button>
       <button class="chip" data-sort="rating">Top rated</button>
@@ -649,7 +662,7 @@
     <div id="manga-list"></div>
   </section>
   <section class="panel" id="panel-tbr">
-    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, tbrFilter === 'anime' ? 'anime' : 'manga', true)">+ ADD TO TBR</button>
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, tbrFilter === 'anime' ? 'anime' : 'manga', 'tbr')">+ ADD TO TBR</button>
     <div class="chips" id="tbr-chips">
       <button class="chip active" data-tbr="all">All</button>
       <button class="chip" data-tbr="manga">Manga</button>
@@ -722,7 +735,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.0</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.1</span>
     </div>
   </section>
 
@@ -749,10 +762,16 @@
         <div id="lib-cover-preview"></div>
         <label class="file-btn">CHOOSE PHOTO<input type="file" id="lib-file" accept="image/*"></label>
       </div>
-      <span class="field-label">Main leads</span>
-      <div class="two">
+      <span class="field-label">Main leads (tap the circle to add a photo)</span>
+      <div class="lead-row">
+        <label class="lead-pic" id="lib-pic1" aria-label="Lead 1 photo"></label>
         <input class="add-input" id="lib-lead1" type="text" maxlength="60" autocomplete="off" placeholder="Lead 1">
+        <button type="button" class="lead-clear" data-clear="1" aria-label="Remove lead 1 photo">✕</button>
+      </div>
+      <div class="lead-row">
+        <label class="lead-pic" id="lib-pic2" aria-label="Lead 2 photo"></label>
         <input class="add-input" id="lib-lead2" type="text" maxlength="60" autocomplete="off" placeholder="Lead 2">
+        <button type="button" class="lead-clear" data-clear="2" aria-label="Remove lead 2 photo">✕</button>
       </div>
       <span class="field-label">Rating</span>
       <div class="hearts" id="lib-hearts"></div>
@@ -760,6 +779,7 @@
       <textarea class="add-input" id="lib-thoughts" maxlength="4000" placeholder="What did you think?"></textarea>
       <span class="field-label">List</span>
       <div class="seg" id="lib-list">
+        <button type="button" data-v="current" id="lib-list-current">Watching</button>
         <button type="button" data-v="done">Finished</button>
         <button type="button" data-v="tbr">TBR</button>
       </div>
@@ -1851,7 +1871,10 @@
   const openThoughts = new Set();
   const HEART = '<svg viewBox="0 0 24 24" fill="currentColor" shape-rendering="crispEdges"><path d="M5 4h5v2h4V4h5v2h2v2h1v5h-1v2h-2v2h-2v2h-2v2h-2v1h-2v-1H9v-2H7v-2H5v-2H3v-2H2V8h1V6h2z"/></svg>';
 
-  const libItems = (kind, tbr) => library.filter(x => x.kind === kind && !!x.tbr === tbr);
+  // Each entry is on one list: 'current' (watching / reading now), 'done' (finished) or 'tbr'.
+  const listOf = x => ['current', 'done', 'tbr'].includes(x.list) ? x.list : (x.tbr ? 'tbr' : 'done');
+  const libItems = (kind, list) => library.filter(x => x.kind === kind && listOf(x) === list);
+  const nowWord = kind => kind === 'anime' ? 'Watching' : 'Reading';
   function sortLib(list, how) {
     const l = list.slice();
     if (how === 'rating') l.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.added || 0) - (a.added || 0));
@@ -1863,7 +1886,10 @@
     `<button type="button" class="heart ${i <= (n || 0) ? 'on' : ''}" data-${act}="${i}" aria-label="${i} heart${i > 1 ? 's' : ''}">${HEART}</button>`).join('');
 
   function libCard(x) {
-    const leads = [x.lead1, x.lead2].filter(Boolean).join(' & ');
+    const L = listOf(x);
+    const lead = (name, pic) => name || safeCover(pic)
+      ? `<span class="lead">${safeCover(pic) ? `<img src="${esc(pic)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${esc(name || '')}</span>` : '';
+    const leads = lead(x.lead1, x.lead1Photo) + lead(x.lead2, x.lead2Photo);
     const cover = safeCover(x.cover)
       ? `<img class="lib-cover" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;lib-cover blank&quot;>No cover</div>'">`
       : '<div class="lib-cover blank">No cover</div>';
@@ -1871,13 +1897,14 @@
       <div class="lib-card" data-id="${esc(x.id)}">
         ${cover}
         <div class="lib-main">
-          ${x.tbr ? `<div class="tags"><span class="tag kind-${x.kind}">${x.kind === 'anime' ? 'Anime' : 'Manga'}</span></div>` : ''}
+          ${L === 'tbr' ? `<div class="tags"><span class="tag kind-${x.kind}">${x.kind === 'anime' ? 'Anime' : 'Manga'}</span></div>` : ''}
           <div class="lib-title">${esc(x.title)}</div>
-          ${leads ? `<div class="lib-leads">♡ ${esc(leads)}</div>` : ''}
-          ${x.tbr ? '' : `<div class="hearts">${heartsHtml(x.rating, 'rate')}</div>`}
+          ${leads ? `<div class="lib-leads">${leads}</div>` : ''}
+          ${L === 'done' ? `<div class="hearts">${heartsHtml(x.rating, 'rate')}</div>` : ''}
           ${x.thoughts ? `<div class="lib-thoughts ${openThoughts.has(x.id) ? 'open' : ''}" data-act="more">${esc(x.thoughts)}</div>` : ''}
           <div class="lib-actions">
-            ${x.tbr ? `<button class="add-btn" type="button" data-act="finish">${x.kind === 'anime' ? 'WATCHED IT' : 'READ IT'}</button>` : ''}
+            ${L === 'tbr' ? `<button class="add-btn" type="button" data-act="start">START ${x.kind === 'anime' ? 'WATCHING' : 'READING'}</button>` : ''}
+            ${L !== 'done' ? `<button class="${L === 'tbr' ? 'ghost-btn' : 'add-btn'}" type="button" data-act="finish">${x.kind === 'anime' ? 'WATCHED IT' : 'READ IT'}</button>` : ''}
             <button class="ghost-btn" type="button" data-act="edit">EDIT</button>
             ${delBtn('lib', x.id)}
           </div>
@@ -1887,17 +1914,22 @@
 
   function renderLibrary() {
     ['anime', 'manga'].forEach(kind => {
-      const list = sortLib(libItems(kind, false), libSort[kind]);
-      document.getElementById(kind + '-count').textContent = list.length
-        ? `${list.length} ${kind === 'anime' ? 'watched' : 'read'}` : '';
-      document.getElementById(kind + '-list').innerHTML = list.length ? list.map(libCard).join('')
+      const now = libItems(kind, 'current').sort((a, b) => (b.startedAt || b.added || 0) - (a.startedAt || a.added || 0));
+      const list = sortLib(libItems(kind, 'done'), libSort[kind]);
+      const done = kind === 'anime' ? 'watched' : 'read';
+      document.getElementById(kind + '-count').textContent = [
+        now.length ? `${now.length} ${nowWord(kind).toLowerCase()}` : '', list.length ? `${list.length} ${done}` : ''
+      ].filter(Boolean).join(' · ');
+      document.getElementById(kind + '-list').innerHTML = (now.length || list.length)
+        ? (now.length ? `<div class="lib-sec">${nowWord(kind)} now</div>${now.map(libCard).join('')}` : '') +
+          (list.length ? `${now.length ? `<div class="lib-sec">${done === 'watched' ? 'Watched' : 'Read'}</div>` : ''}${list.map(libCard).join('')}` : '')
         : `<div class="empty">Add your first ${kind}</div>`;
     });
-    const tbr = library.filter(x => x.tbr && (tbrFilter === 'all' || x.kind === tbrFilter))
+    const tbr = library.filter(x => listOf(x) === 'tbr' && (tbrFilter === 'all' || x.kind === tbrFilter))
       .sort((a, b) => (b.added || 0) - (a.added || 0));
     document.getElementById('tbr-count').textContent = tbr.length ? tbr.length + ' waiting' : '';
     document.getElementById('tbr-list').innerHTML = tbr.length ? tbr.map(libCard).join('') : '<div class="empty">Nothing on the TBR yet</div>';
-    const n = library.filter(x => x.tbr).length;
+    const n = library.filter(x => listOf(x) === 'tbr').length;
     document.getElementById('tab-tbr-n').textContent = n || '';
   }
 
@@ -1916,7 +1948,11 @@
     if (!act) return;
     if (act.dataset.act === 'more') { openThoughts.has(x.id) ? openThoughts.delete(x.id) : openThoughts.add(x.id); renderLibrary(); }
     else if (act.dataset.act === 'edit') openLibEditor(x.id);
-    else if (act.dataset.act === 'finish') openLibEditor(x.id, null, false);
+    else if (act.dataset.act === 'finish') openLibEditor(x.id, null, 'done');
+    else if (act.dataset.act === 'start') {
+      x.list = 'current'; x.tbr = false; x.startedAt = Date.now();
+      save(LIB_KEY, library); renderLibrary(); setTab(x.kind);
+    }
   }));
   document.querySelectorAll('[data-lib-sort]').forEach(row => row.addEventListener('click', e => {
     const c = e.target.closest('.chip');
@@ -1945,15 +1981,20 @@
 
   function openLibEditor(id, kind, tbr) {
     const x = id ? library.find(i => i.id === id) : null;
+    const want = ['current', 'done', 'tbr'].includes(tbr) ? tbr : null;
     libEdit = {
       id: x ? x.id : null,
       kind: kind || (x ? x.kind : 'anime'),
-      tbr: typeof tbr === 'boolean' ? tbr : (x ? !!x.tbr : false),
+      list: want || (x ? listOf(x) : 'done'),
       cover: x ? x.cover : null,
+      p1: x ? x.lead1Photo || null : null,
+      p2: x ? x.lead2Photo || null : null,
       rating: x ? (x.rating || 0) : 0,
       aniId: x ? x.aniId : null
     };
-    document.getElementById('lib-sheet-title').textContent = x ? (x.tbr && tbr === false ? 'Finished it!' : 'Edit') : (libEdit.tbr ? 'Add to TBR' : 'Add ' + libEdit.kind);
+    document.getElementById('lib-sheet-title').textContent = x
+      ? (listOf(x) !== 'done' && want === 'done' ? 'Finished it!' : 'Edit')
+      : (libEdit.list === 'tbr' ? 'Add to TBR' : 'Add ' + libEdit.kind);
     document.getElementById('lib-title').value = x ? x.title : '';
     document.getElementById('lib-lead1').value = x ? (x.lead1 || '') : '';
     document.getElementById('lib-lead2').value = x ? (x.lead2 || '') : '';
@@ -1961,7 +2002,9 @@
     document.getElementById('lib-err').textContent = '';
     document.getElementById('lib-file').value = '';
     setSeg('lib-kind', libEdit.kind);
-    setSeg('lib-list', libEdit.tbr ? 'tbr' : 'done');
+    setSeg('lib-list', libEdit.list);
+    document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
+    drawLeadPics();
     lookups.lib.clear();
     drawLibCover(); drawLibHearts();
     document.getElementById('lib-sheet').classList.add('show');
@@ -1973,16 +2016,54 @@
   document.getElementById('lib-kind').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !libEdit) return;
     libEdit.kind = b.dataset.v; setSeg('lib-kind', b.dataset.v); lookups.lib.rerun();
+    document.getElementById('lib-list-current').textContent = nowWord(libEdit.kind);
   });
   document.getElementById('lib-list').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !libEdit) return;
-    libEdit.tbr = b.dataset.v === 'tbr'; setSeg('lib-list', b.dataset.v);
+    libEdit.list = b.dataset.v; setSeg('lib-list', b.dataset.v);
   });
   document.getElementById('lib-hearts').addEventListener('click', e => {
     const h = e.target.closest('[data-pick]'); if (!h || !libEdit) return;
     const v = toInt(h.dataset.pick);
     libEdit.rating = libEdit.rating === v ? v - 1 : v;
     drawLibHearts();
+  });
+
+  // Lead photos: a small square JPEG cropped from the middle of the picture.
+  function drawLeadPics() {
+    [1, 2].forEach(n => {
+      const pic = libEdit && libEdit['p' + n];
+      document.getElementById('lib-pic' + n).innerHTML =
+        (safeCover(pic) ? `<img src="${esc(pic)}" alt="" onerror="this.remove()">` : '+') +
+        `<input type="file" accept="image/*" data-lead="${n}">`;
+    });
+  }
+  function squareJpeg(file, size, cb, fail) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      cb(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(); };
+    img.src = url;
+  }
+  document.getElementById('lib-form').addEventListener('change', e => {
+    const inp = e.target.closest('input[data-lead]');
+    if (!inp || !libEdit || !inp.files || !inp.files[0]) return;
+    const n = inp.dataset.lead;
+    squareJpeg(inp.files[0], 160, data => { libEdit['p' + n] = data; drawLeadPics(); },
+      () => { document.getElementById('lib-err').textContent = 'Could not read that photo'; });
+  });
+  document.getElementById('lib-form').addEventListener('click', e => {
+    const b = e.target.closest('[data-clear]');
+    if (!b || !libEdit) return;
+    libEdit['p' + b.dataset.clear] = null;
+    drawLeadPics();
   });
 
   // Photo from the phone: shrink to a small JPEG so it syncs quickly.
@@ -2008,12 +2089,13 @@
     const type = libEdit && libEdit.kind === 'manga' ? 'MANGA' : 'ANIME';
     const data = await anilist(`query ($s: String, $t: MediaType) { Page(perPage: 8) { media(search: $s, type: $t, sort: SEARCH_MATCH) {
       id title { english romaji } format seasonYear startDate { year } coverImage { large medium }
-      characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } } } } } }`, { s: q, t: type }, signal);
+      characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } image { medium } } } } } }`, { s: q, t: type }, signal);
     const list = (data && data.Page && data.Page.media) || [];
     return list.map(m => ({
       id: m.id, title: aniTitle(m),
       image: (m.coverImage && (m.coverImage.large || m.coverImage.medium)) || null,
-      leads: ((m.characters && m.characters.nodes) || []).map(c => c.name && c.name.full).filter(Boolean).slice(0, 2),
+      leads: ((m.characters && m.characters.nodes) || []).filter(c => c.name && c.name.full).slice(0, 2)
+        .map(c => ({ name: c.name.full, photo: c.image && c.image.medium })),
       meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format].filter(Boolean).join(' · ')
     })).filter(r => r.title);
   }
@@ -2021,9 +2103,14 @@
     if (!libEdit) return r;
     if (r.image) { libEdit.cover = r.image; drawLibCover(); }
     libEdit.aniId = r.id;
-    const l1 = document.getElementById('lib-lead1'), l2 = document.getElementById('lib-lead2');
-    if (!l1.value && r.leads[0]) l1.value = r.leads[0];
-    if (!l2.value && r.leads[1]) l2.value = r.leads[1];
+    [1, 2].forEach(n => {
+      const L = r.leads[n - 1];
+      const inp = document.getElementById('lib-lead' + n);
+      if (!L) return;
+      if (!inp.value) inp.value = L.name;
+      if (!libEdit['p' + n] && safeCover(L.photo)) libEdit['p' + n] = L.photo;
+    });
+    drawLeadPics();
     return r;
   }
 
@@ -2036,7 +2123,8 @@
     const dupe = library.find(x => x.id !== libEdit.id && x.kind === libEdit.kind && x.title.toLowerCase() === title.toLowerCase());
     if (dupe) { err.textContent = 'Already on your list'; return false; }
     const fields = {
-      kind: libEdit.kind, title, tbr: libEdit.tbr,
+      kind: libEdit.kind, title, list: libEdit.list, tbr: libEdit.list === 'tbr',
+      lead1Photo: safeCover(libEdit.p1), lead2Photo: safeCover(libEdit.p2),
       cover: safeCover(libEdit.cover),
       lead1: document.getElementById('lib-lead1').value.trim(),
       lead2: document.getElementById('lib-lead2').value.trim(),
@@ -2047,14 +2135,18 @@
     if (libEdit.id) {
       const x = library.find(i => i.id === libEdit.id);
       if (x) {
-        if (x.tbr && !fields.tbr) fields.finishedAt = Date.now();
+        const was = listOf(x);
+        if (was !== 'done' && fields.list === 'done') fields.finishedAt = Date.now();
+        if (was !== 'current' && fields.list === 'current') fields.startedAt = Date.now();
         Object.assign(x, fields);
       }
     } else {
-      library.push(Object.assign({ id: uid('lib'), added: Date.now(), finishedAt: fields.tbr ? null : Date.now() }, fields));
+      const now = Date.now();
+      library.push(Object.assign({ id: uid('lib'), added: now,
+        finishedAt: fields.list === 'done' ? now : null, startedAt: fields.list === 'current' ? now : null }, fields));
     }
     save(LIB_KEY, library);
-    const goTo = fields.tbr ? 'tbr' : fields.kind;
+    const goTo = fields.list === 'tbr' ? 'tbr' : fields.kind;
     closeLibEditor();
     renderLibrary();
     setTab(goTo);
@@ -2282,9 +2374,9 @@
       ['Books', 'books', books.filter(b => has(b.title) || has(b.author)).map(b => [b.id, b.title, [b.author, ({ want: 'Up next', reading: 'Reading', finished: 'Finished' })[bookStatus(b)]].filter(Boolean).join(' · ')])],
       ['Games', 'games', games.filter(g => has(g.title)).map(g => [g.id, g.title, [g.platform, ({ backlog: 'Backlog', playing: 'Playing', beaten: 'Beaten', hundred: '100%' })[gameStatus(g)]].filter(Boolean).join(' · ')])],
       ['Notes', 'notes', notes.filter(n => has(n.text)).map(n => [n.id, n.text, shortDate(n.created)])],
-      ['Anime', 'anime', library.filter(x => x.kind === 'anime' && !x.tbr && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
-      ['Manga', 'manga', library.filter(x => x.kind === 'manga' && !x.tbr && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
-      ['TBR', 'tbr', library.filter(x => x.tbr && has(x.title)).map(x => [x.id, x.title, x.kind === 'anime' ? 'Anime' : 'Manga'])]
+      ['Anime', 'anime', library.filter(x => x.kind === 'anime' && listOf(x) !== 'tbr' && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
+      ['Manga', 'manga', library.filter(x => x.kind === 'manga' && listOf(x) !== 'tbr' && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
+      ['TBR', 'tbr', library.filter(x => listOf(x) === 'tbr' && has(x.title)).map(x => [x.id, x.title, x.kind === 'anime' ? 'Anime' : 'Manga'])]
     ];
     const html = groups.filter(g => g[2].length).map(([label, tab, rows]) => `
       <div class="list-label"><span>${label} · ${rows.length}</span></div>
