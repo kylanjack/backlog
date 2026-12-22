@@ -27,7 +27,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/750x1334.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Silkscreen&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Silkscreen&family=Quicksand:wght@400..700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #1A1C2C;
@@ -78,6 +78,33 @@
     --t-orange: #B8492A;
     --t-blue: var(--blue-edge);
     --t-red: #B13E53;
+  }
+
+  html[data-theme="sakura"] {
+    --bg: #FFF0F6;
+    --panel: #FFFFFF;
+    --panel-edge: #F6C6D9;
+    --panel-hi: #E3A3BF;
+    --text: #4A1F3D;
+    --muted: #9B5C80;
+    --ink: #4A1F3D;
+    --well-edge: #F3CFDE;
+    --hi-edge: #C77A9C;
+    --cyan: #CDB4F6;
+    --cyan-edge: #A98BD9;
+    --green: #A8E6CF;
+    --green-edge: #6FC4A2;
+    --yellow: #FFD6A5;
+    --blue: #A0C4FF;
+    --blue-edge: #6E9BE0;
+    --red: #E26D8F;
+    --red-edge: #B84A6C;
+    --t-cyan: #7B4FC2;
+    --t-yellow: #B26A1E;
+    --t-green: #2E8A65;
+    --t-orange: #C2456E;
+    --t-blue: #3D6BC4;
+    --t-red: #C2456E;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -214,10 +241,56 @@
   .edit-actions .add-btn { flex: 1; min-height: 44px; }
   .edit-actions .ghost-btn { min-height: 44px; }
 
+  /* === LAYOUTS === */
+  html[data-layout="library"] .tab[data-lay="tracker"],
+  html[data-layout="tracker"] .tab[data-lay="library"] { display: none; }
+
+  /* === ANIME + MANGA LIBRARY === */
+  .lib-count { font-family: var(--px); font-size: calc(12px * var(--fs)); color: var(--muted); margin: 4px 0 12px; }
+  .lib-card { display: flex; gap: 12px; background: var(--panel); box-shadow: inset 0 -4px 0 var(--panel-edge); padding: 12px; margin-bottom: 10px; border-radius: var(--lib-r, 0); }
+  html[data-theme="sakura"] { --lib-r: 14px; }
+  .lib-cover { width: 84px; height: 120px; object-fit: cover; flex-shrink: 0; background: var(--bg); border-radius: calc(var(--lib-r, 0px) * .6); }
+  .lib-cover.blank { display: flex; align-items: center; justify-content: center; color: var(--panel-hi); font-family: var(--px); font-size: calc(11px * var(--fs)); text-align: center; padding: 6px; }
+  .lib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .lib-title { font-family: var(--px); font-size: calc(17px * var(--fs)); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .lib-leads { font-size: calc(14px * var(--fs)); color: var(--t-accent); margin-top: 4px; overflow-wrap: anywhere; }
+  .hearts { display: flex; gap: 2px; margin-top: 6px; }
+  .heart { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--panel-edge); }
+  .heart svg { width: 20px; height: 20px; }
+  .heart.on { color: var(--accent); }
+  .lib-thoughts { font-size: calc(14px * var(--fs)); color: var(--muted); margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .lib-thoughts.open { -webkit-line-clamp: unset; display: block; }
+  .lib-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+  .lib-actions .ghost-btn, .lib-actions .add-btn { min-height: 36px; padding: 0 10px; font-size: calc(11px * var(--fs)); }
+  .lib-actions .del { height: 36px; }
+  .tag.kind-anime { color: var(--t-accent); }
+  .tag.kind-manga { color: var(--t-cyan); }
+
+  .sheet { position: fixed; inset: 0; z-index: 40; background: var(--bg); overflow-y: auto; display: none;
+    padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
+  .sheet.show { display: block; }
+  .sheet-inner { max-width: 560px; margin: 0 auto; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .sheet-title { font-family: var(--px); font-size: calc(20px * var(--fs)); }
+  .sheet textarea.add-input { min-height: 120px; resize: vertical; font-family: var(--body); line-height: 1.45; }
+  .cover-row { display: flex; gap: 12px; align-items: center; }
+  .cover-row .lib-cover { width: 72px; height: 104px; }
+  .cover-row label { flex: 1; }
+  .file-btn { display: flex; align-items: center; justify-content: center; min-height: 44px; font-family: var(--px); font-size: calc(12px * var(--fs));
+    background: var(--panel); color: var(--muted); box-shadow: inset 0 -3px 0 var(--panel-edge); cursor: pointer; }
+  .file-btn input { display: none; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  html[data-theme="sakura"] .card, html[data-theme="sakura"] .stat, html[data-theme="sakura"] .set-group,
+  html[data-theme="sakura"] .item, html[data-theme="sakura"] .big-form, html[data-theme="sakura"] .res { border-radius: 14px; }
+  html[data-theme="sakura"] .add-btn, html[data-theme="sakura"] .chip, html[data-theme="sakura"] .tab,
+  html[data-theme="sakura"] .seg button, html[data-theme="sakura"] .ghost-btn, html[data-theme="sakura"] .gear,
+  html[data-theme="sakura"] .add-input, html[data-theme="sakura"] .del, html[data-theme="sakura"] .file-btn { border-radius: 10px; }
+
   /* === SETTINGS === */
   .set-group { background: var(--panel); box-shadow: inset 0 -4px 0 var(--panel-edge); padding: 14px 14px 18px; margin-bottom: 12px; }
   .set-title { font-family: var(--px); font-size: calc(13px * var(--fs)); margin-bottom: 4px; }
-  .swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .swatch { height: 44px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); position: relative; }
   .swatch.on::after { content: ''; position: absolute; inset: 14px; background: var(--ink); }
   .font-sample { font-size: calc(14px * var(--fs)); color: var(--muted); margin-top: 10px; }
@@ -554,6 +627,38 @@
     <div id="notes-list"></div>
   </section>
 
+  <!-- ===== ANIME + MANGA LIBRARY ===== -->
+  <section class="panel" id="panel-anime">
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'anime', false)">+ ADD ANIME</button>
+    <div class="chips" data-lib-sort="anime">
+      <button class="chip active" data-sort="recent">Recent</button>
+      <button class="chip" data-sort="rating">Top rated</button>
+      <button class="chip" data-sort="az">A-Z</button>
+    </div>
+    <div class="lib-count" id="anime-count"></div>
+    <div id="anime-list"></div>
+  </section>
+  <section class="panel" id="panel-manga">
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, 'manga', false)">+ ADD MANGA</button>
+    <div class="chips" data-lib-sort="manga">
+      <button class="chip active" data-sort="recent">Recent</button>
+      <button class="chip" data-sort="rating">Top rated</button>
+      <button class="chip" data-sort="az">A-Z</button>
+    </div>
+    <div class="lib-count" id="manga-count"></div>
+    <div id="manga-list"></div>
+  </section>
+  <section class="panel" id="panel-tbr">
+    <button class="add-btn add-toggle" type="button" onclick="openLibEditor(null, tbrFilter === 'anime' ? 'anime' : 'manga', true)">+ ADD TO TBR</button>
+    <div class="chips" id="tbr-chips">
+      <button class="chip active" data-tbr="all">All</button>
+      <button class="chip" data-tbr="manga">Manga</button>
+      <button class="chip" data-tbr="anime">Anime</button>
+    </div>
+    <div class="lib-count" id="tbr-count"></div>
+    <div id="tbr-list"></div>
+  </section>
+
   <!-- ===== SEARCH ===== -->
   <section class="panel" id="panel-search">
     <div class="add-form">
@@ -570,6 +675,12 @@
       <div class="seg" data-set="theme">
         <button type="button" data-v="dark">Dark</button>
         <button type="button" data-v="light">Light</button>
+        <button type="button" data-v="sakura">Sakura</button>
+      </div>
+      <span class="field-label">App layout</span>
+      <div class="seg" data-set="layout">
+        <button type="button" data-v="tracker">Tracker</button>
+        <button type="button" data-v="library">Anime + manga</button>
       </div>
     </div>
 
@@ -583,12 +694,14 @@
       <div class="seg" data-set="head">
         <button type="button" data-v="pixel">Pixel</button>
         <button type="button" data-v="clean">Clean</button>
+        <button type="button" data-v="round">Round</button>
         <button type="button" data-v="mono">Mono</button>
       </div>
       <span class="field-label">Text font</span>
       <div class="seg" data-set="body">
         <button type="button" data-v="pixel">Pixel</button>
         <button type="button" data-v="clean">Clean</button>
+        <button type="button" data-v="round">Round</button>
         <button type="button" data-v="mono">Mono</button>
       </div>
       <span class="field-label">Text size</span>
@@ -609,10 +722,53 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 4.7</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.0</span>
     </div>
   </section>
 
+</div>
+
+<div class="sheet" id="lib-sheet" role="dialog" aria-label="Edit">
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <div class="sheet-title" id="lib-sheet-title">Add</div>
+      <button class="ghost-btn" type="button" onclick="closeLibEditor()">CANCEL</button>
+    </div>
+    <form id="lib-form" onsubmit="return saveLib(event)" novalidate>
+      <span class="field-label">Type</span>
+      <div class="seg" id="lib-kind">
+        <button type="button" data-v="anime">Anime</button>
+        <button type="button" data-v="manga">Manga</button>
+      </div>
+      <label class="field-label" for="lib-title">Title</label>
+      <input class="add-input" id="lib-title" type="text" maxlength="160" autocomplete="off" autocorrect="off" placeholder="Start typing to search">
+      <div class="suggest" id="lib-suggest"></div>
+      <div id="lib-picked"></div>
+      <span class="field-label">Cover photo</span>
+      <div class="cover-row">
+        <div id="lib-cover-preview"></div>
+        <label class="file-btn">CHOOSE PHOTO<input type="file" id="lib-file" accept="image/*"></label>
+      </div>
+      <span class="field-label">Main leads</span>
+      <div class="two">
+        <input class="add-input" id="lib-lead1" type="text" maxlength="60" autocomplete="off" placeholder="Lead 1">
+        <input class="add-input" id="lib-lead2" type="text" maxlength="60" autocomplete="off" placeholder="Lead 2">
+      </div>
+      <span class="field-label">Rating</span>
+      <div class="hearts" id="lib-hearts"></div>
+      <label class="field-label" for="lib-thoughts">Thoughts</label>
+      <textarea class="add-input" id="lib-thoughts" maxlength="4000" placeholder="What did you think?"></textarea>
+      <span class="field-label">List</span>
+      <div class="seg" id="lib-list">
+        <button type="button" data-v="done">Finished</button>
+        <button type="button" data-v="tbr">TBR</button>
+      </div>
+      <div class="form-err" id="lib-err"></div>
+      <div class="form-actions">
+        <button type="submit" class="add-btn">SAVE</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 <div class="auth" id="auth" role="dialog" aria-label="Sign in">
@@ -629,11 +785,14 @@
 
 <nav class="tabbar">
   <div class="tabbar-inner">
-    <button class="tab" data-tab="todo">TO-DO<span class="n" id="tab-todo-n"></span></button>
-    <button class="tab" data-tab="shows">SHOWS</button>
-    <button class="tab" data-tab="books">BOOKS</button>
-    <button class="tab" data-tab="games">GAMES</button>
-    <button class="tab" data-tab="notes">NOTES</button>
+    <button class="tab" data-lay="tracker" data-tab="todo">TO-DO<span class="n" id="tab-todo-n"></span></button>
+    <button class="tab" data-lay="tracker" data-tab="shows">SHOWS</button>
+    <button class="tab" data-lay="tracker" data-tab="books">BOOKS</button>
+    <button class="tab" data-lay="tracker" data-tab="games">GAMES</button>
+    <button class="tab" data-lay="tracker" data-tab="notes">NOTES</button>
+    <button class="tab" data-lay="library" data-tab="anime">ANIME</button>
+    <button class="tab" data-lay="library" data-tab="manga">MANGA</button>
+    <button class="tab" data-lay="library" data-tab="tbr">TBR<span class="n" id="tab-tbr-n"></span></button>
   </div>
 </nav>
 
@@ -757,9 +916,10 @@
   }
 
   // ===== TABS =====
-  const TAB_NAMES = { todo: 'TO-DO', shows: 'SHOWS', books: 'BOOKS', games: 'GAMES', notes: 'NOTES', settings: 'SETTINGS', search: 'SEARCH' };
+  const TAB_NAMES = { todo: 'TO-DO', shows: 'SHOWS', books: 'BOOKS', games: 'GAMES', notes: 'NOTES', anime: 'ANIME', manga: 'MANGA', tbr: 'TBR', settings: 'SETTINGS', search: 'SEARCH' };
+  const defaultTab = () => (typeof look !== 'undefined' && look.layout === 'library') ? 'anime' : 'todo';
   function setTab(name) {
-    if (!TAB_NAMES[name]) name = 'todo';
+    if (!TAB_NAMES[name]) name = defaultTab();
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
     document.getElementById('gear').classList.toggle('on', name === 'settings');
@@ -806,7 +966,7 @@
     }
     const [kind, id] = btn.dataset.del.split('|');
     disarm();
-    ({ show: deleteShow, book: deleteBook, game: deleteGame, gtask: deleteGameTask, todo: deleteTodo, note: deleteNote })[kind](id);
+    ({ show: deleteShow, book: deleteBook, game: deleteGame, gtask: deleteGameTask, lib: deleteLib, todo: deleteTodo, note: deleteNote })[kind](id);
   }, true);
   const delBtn = (kind, id) => `<button class="del" type="button" data-del="${kind}|${esc(id)}" aria-label="Delete">DEL</button>`;
 
@@ -1132,6 +1292,7 @@
   let picked = null, searchTimer = null, searchCtl = null, lastQuery = '';
 
   function safeCover(url) {
+    if (typeof url === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) && url.length < 400000) return url;
     return typeof url === 'string' && /^https:\/\/(books\.google\.com|books\.googleusercontent\.com|covers\.openlibrary\.org|static\.tvmaze\.com|s4\.anilist\.co|media\.rawg\.io)\//.test(url) ? url : null;
   }
 
@@ -1489,7 +1650,8 @@
 
   const lookups = window.lookups = {
     show: makeLookup({ kind: 'show', search: (q, sig) => formChoice.show.type === 'anime' ? searchAnilist(q, sig) : searchTvmaze(q, sig), onPick: showDetails }),
-    game: makeLookup({ kind: 'game', search: searchGames, onPick: gameDetails })
+    game: makeLookup({ kind: 'game', search: searchGames, onPick: gameDetails }),
+    lib: makeLookup({ kind: 'lib', search: (q, sig) => searchAniLib(q, sig), onPick: r => pickAniLib(r) })
   };
 
   // ===== GAMES =====
@@ -1679,6 +1841,224 @@
     games = games.filter(g => g.id !== id);
     save(GAMES_KEY, games);
     renderGames();
+  }
+
+  // ===== ANIME + MANGA LIBRARY =====
+  const LIB_KEY = 'backlog:library';
+  let library = [];
+  const libSort = { anime: 'recent', manga: 'recent' };
+  let tbrFilter = 'all';
+  const openThoughts = new Set();
+  const HEART = '<svg viewBox="0 0 24 24" fill="currentColor" shape-rendering="crispEdges"><path d="M5 4h5v2h4V4h5v2h2v2h1v5h-1v2h-2v2h-2v2h-2v2h-2v1h-2v-1H9v-2H7v-2H5v-2H3v-2H2V8h1V6h2z"/></svg>';
+
+  const libItems = (kind, tbr) => library.filter(x => x.kind === kind && !!x.tbr === tbr);
+  function sortLib(list, how) {
+    const l = list.slice();
+    if (how === 'rating') l.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.added || 0) - (a.added || 0));
+    else if (how === 'az') l.sort((a, b) => a.title.localeCompare(b.title));
+    else l.sort((a, b) => (b.finishedAt || b.added || 0) - (a.finishedAt || a.added || 0));
+    return l;
+  }
+  const heartsHtml = (n, act) => [1, 2, 3, 4, 5].map(i =>
+    `<button type="button" class="heart ${i <= (n || 0) ? 'on' : ''}" data-${act}="${i}" aria-label="${i} heart${i > 1 ? 's' : ''}">${HEART}</button>`).join('');
+
+  function libCard(x) {
+    const leads = [x.lead1, x.lead2].filter(Boolean).join(' & ');
+    const cover = safeCover(x.cover)
+      ? `<img class="lib-cover" src="${esc(x.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;lib-cover blank&quot;>No cover</div>'">`
+      : '<div class="lib-cover blank">No cover</div>';
+    return `
+      <div class="lib-card" data-id="${esc(x.id)}">
+        ${cover}
+        <div class="lib-main">
+          ${x.tbr ? `<div class="tags"><span class="tag kind-${x.kind}">${x.kind === 'anime' ? 'Anime' : 'Manga'}</span></div>` : ''}
+          <div class="lib-title">${esc(x.title)}</div>
+          ${leads ? `<div class="lib-leads">♡ ${esc(leads)}</div>` : ''}
+          ${x.tbr ? '' : `<div class="hearts">${heartsHtml(x.rating, 'rate')}</div>`}
+          ${x.thoughts ? `<div class="lib-thoughts ${openThoughts.has(x.id) ? 'open' : ''}" data-act="more">${esc(x.thoughts)}</div>` : ''}
+          <div class="lib-actions">
+            ${x.tbr ? `<button class="add-btn" type="button" data-act="finish">${x.kind === 'anime' ? 'WATCHED IT' : 'READ IT'}</button>` : ''}
+            <button class="ghost-btn" type="button" data-act="edit">EDIT</button>
+            ${delBtn('lib', x.id)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderLibrary() {
+    ['anime', 'manga'].forEach(kind => {
+      const list = sortLib(libItems(kind, false), libSort[kind]);
+      document.getElementById(kind + '-count').textContent = list.length
+        ? `${list.length} ${kind === 'anime' ? 'watched' : 'read'}` : '';
+      document.getElementById(kind + '-list').innerHTML = list.length ? list.map(libCard).join('')
+        : `<div class="empty">Add your first ${kind}</div>`;
+    });
+    const tbr = library.filter(x => x.tbr && (tbrFilter === 'all' || x.kind === tbrFilter))
+      .sort((a, b) => (b.added || 0) - (a.added || 0));
+    document.getElementById('tbr-count').textContent = tbr.length ? tbr.length + ' waiting' : '';
+    document.getElementById('tbr-list').innerHTML = tbr.length ? tbr.map(libCard).join('') : '<div class="empty">Nothing on the TBR yet</div>';
+    const n = library.filter(x => x.tbr).length;
+    document.getElementById('tab-tbr-n').textContent = n || '';
+  }
+
+  ['anime', 'manga', 'tbr'].forEach(k => document.getElementById(k + '-list').addEventListener('click', e => {
+    const card = e.target.closest('.lib-card');
+    if (!card) return;
+    const x = library.find(i => i.id === card.dataset.id);
+    if (!x) return;
+    const rate = e.target.closest('[data-rate]');
+    if (rate) {
+      const v = toInt(rate.dataset.rate);
+      x.rating = x.rating === v ? v - 1 : v;
+      save(LIB_KEY, library); renderLibrary(); return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'more') { openThoughts.has(x.id) ? openThoughts.delete(x.id) : openThoughts.add(x.id); renderLibrary(); }
+    else if (act.dataset.act === 'edit') openLibEditor(x.id);
+    else if (act.dataset.act === 'finish') openLibEditor(x.id, null, false);
+  }));
+  document.querySelectorAll('[data-lib-sort]').forEach(row => row.addEventListener('click', e => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    row.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === c));
+    libSort[row.dataset.libSort] = c.dataset.sort;
+    renderLibrary();
+  }));
+  document.getElementById('tbr-chips').addEventListener('click', e => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    document.querySelectorAll('#tbr-chips .chip').forEach(x => x.classList.toggle('active', x === c));
+    tbrFilter = c.dataset.tbr;
+    renderLibrary();
+  });
+  function deleteLib(id) { library = library.filter(x => x.id !== id); save(LIB_KEY, library); renderLibrary(); }
+
+  // ----- add / edit sheet -----
+  let libEdit = null;   // { id|null, kind, tbr, cover, rating, aniId }
+  function setSeg(id, v) { document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
+  function drawLibCover() {
+    document.getElementById('lib-cover-preview').innerHTML = safeCover(libEdit.cover)
+      ? `<img class="lib-cover" src="${esc(libEdit.cover)}" alt="" onerror="this.remove()">` : '<div class="lib-cover blank">No cover</div>';
+  }
+  function drawLibHearts() { document.getElementById('lib-hearts').innerHTML = heartsHtml(libEdit.rating, 'pick'); }
+
+  function openLibEditor(id, kind, tbr) {
+    const x = id ? library.find(i => i.id === id) : null;
+    libEdit = {
+      id: x ? x.id : null,
+      kind: kind || (x ? x.kind : 'anime'),
+      tbr: typeof tbr === 'boolean' ? tbr : (x ? !!x.tbr : false),
+      cover: x ? x.cover : null,
+      rating: x ? (x.rating || 0) : 0,
+      aniId: x ? x.aniId : null
+    };
+    document.getElementById('lib-sheet-title').textContent = x ? (x.tbr && tbr === false ? 'Finished it!' : 'Edit') : (libEdit.tbr ? 'Add to TBR' : 'Add ' + libEdit.kind);
+    document.getElementById('lib-title').value = x ? x.title : '';
+    document.getElementById('lib-lead1').value = x ? (x.lead1 || '') : '';
+    document.getElementById('lib-lead2').value = x ? (x.lead2 || '') : '';
+    document.getElementById('lib-thoughts').value = x ? (x.thoughts || '') : '';
+    document.getElementById('lib-err').textContent = '';
+    document.getElementById('lib-file').value = '';
+    setSeg('lib-kind', libEdit.kind);
+    setSeg('lib-list', libEdit.tbr ? 'tbr' : 'done');
+    lookups.lib.clear();
+    drawLibCover(); drawLibHearts();
+    document.getElementById('lib-sheet').classList.add('show');
+    document.getElementById('lib-sheet').scrollTop = 0;
+    if (!x) document.getElementById('lib-title').focus();
+  }
+  function closeLibEditor() { lookups.lib.clear(); document.getElementById('lib-sheet').classList.remove('show'); libEdit = null; }
+
+  document.getElementById('lib-kind').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !libEdit) return;
+    libEdit.kind = b.dataset.v; setSeg('lib-kind', b.dataset.v); lookups.lib.rerun();
+  });
+  document.getElementById('lib-list').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !libEdit) return;
+    libEdit.tbr = b.dataset.v === 'tbr'; setSeg('lib-list', b.dataset.v);
+  });
+  document.getElementById('lib-hearts').addEventListener('click', e => {
+    const h = e.target.closest('[data-pick]'); if (!h || !libEdit) return;
+    const v = toInt(h.dataset.pick);
+    libEdit.rating = libEdit.rating === v ? v - 1 : v;
+    drawLibHearts();
+  });
+
+  // Photo from the phone: shrink to a small JPEG so it syncs quickly.
+  document.getElementById('lib-file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f || !libEdit) return;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      const w = 300, h = Math.round(img.height * (300 / img.width));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = Math.min(h, 600);
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      libEdit.cover = c.toDataURL('image/jpeg', 0.8);
+      URL.revokeObjectURL(url);
+      drawLibCover();
+    };
+    img.onerror = () => { document.getElementById('lib-err').textContent = 'Could not read that photo'; URL.revokeObjectURL(url); };
+    img.src = url;
+  });
+
+  async function searchAniLib(q, signal) {
+    const type = libEdit && libEdit.kind === 'manga' ? 'MANGA' : 'ANIME';
+    const data = await anilist(`query ($s: String, $t: MediaType) { Page(perPage: 8) { media(search: $s, type: $t, sort: SEARCH_MATCH) {
+      id title { english romaji } format seasonYear startDate { year } coverImage { large medium }
+      characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } } } } } }`, { s: q, t: type }, signal);
+    const list = (data && data.Page && data.Page.media) || [];
+    return list.map(m => ({
+      id: m.id, title: aniTitle(m),
+      image: (m.coverImage && (m.coverImage.large || m.coverImage.medium)) || null,
+      leads: ((m.characters && m.characters.nodes) || []).map(c => c.name && c.name.full).filter(Boolean).slice(0, 2),
+      meta: [m.seasonYear || (m.startDate && m.startDate.year), m.format].filter(Boolean).join(' · ')
+    })).filter(r => r.title);
+  }
+  function pickAniLib(r) {
+    if (!libEdit) return r;
+    if (r.image) { libEdit.cover = r.image; drawLibCover(); }
+    libEdit.aniId = r.id;
+    const l1 = document.getElementById('lib-lead1'), l2 = document.getElementById('lib-lead2');
+    if (!l1.value && r.leads[0]) l1.value = r.leads[0];
+    if (!l2.value && r.leads[1]) l2.value = r.leads[1];
+    return r;
+  }
+
+  function saveLib(e) {
+    e.preventDefault();
+    if (!libEdit) return false;
+    const title = document.getElementById('lib-title').value.trim();
+    const err = document.getElementById('lib-err');
+    if (!title) { err.textContent = 'Enter a title'; return false; }
+    const dupe = library.find(x => x.id !== libEdit.id && x.kind === libEdit.kind && x.title.toLowerCase() === title.toLowerCase());
+    if (dupe) { err.textContent = 'Already on your list'; return false; }
+    const fields = {
+      kind: libEdit.kind, title, tbr: libEdit.tbr,
+      cover: safeCover(libEdit.cover),
+      lead1: document.getElementById('lib-lead1').value.trim(),
+      lead2: document.getElementById('lib-lead2').value.trim(),
+      rating: libEdit.rating || 0,
+      thoughts: document.getElementById('lib-thoughts').value.trim(),
+      aniId: libEdit.aniId || null
+    };
+    if (libEdit.id) {
+      const x = library.find(i => i.id === libEdit.id);
+      if (x) {
+        if (x.tbr && !fields.tbr) fields.finishedAt = Date.now();
+        Object.assign(x, fields);
+      }
+    } else {
+      library.push(Object.assign({ id: uid('lib'), added: Date.now(), finishedAt: fields.tbr ? null : Date.now() }, fields));
+    }
+    save(LIB_KEY, library);
+    const goTo = fields.tbr ? 'tbr' : fields.kind;
+    closeLibEditor();
+    renderLibrary();
+    setTab(goTo);
+    return false;
   }
 
   // ===== TO-DO =====
@@ -1894,14 +2274,17 @@
   function renderSearch() {
     const q = document.getElementById('search-input').value.trim().toLowerCase();
     const box = document.getElementById('search-results');
-    if (!q) { box.innerHTML = '<div class="empty">To-dos, shows, books, games, notes</div>'; return; }
+    if (!q) { box.innerHTML = '<div class="empty">Search everything</div>'; return; }
     const has = v => String(v || '').toLowerCase().includes(q);
     const groups = [
       ['To-dos', 'todo', todos.filter(t => has(t.text)).map(t => [t.id, t.text, t.done ? 'Done' : 'Open'])],
       ['Shows', 'shows', shows.filter(s => has(s.title)).map(s => [s.id, s.title, ({ 'not-started': 'Up next', watching: 'Watching', completed: 'Done', rewatched: 'Rewatched' })[showStatus(s.id)]])],
       ['Books', 'books', books.filter(b => has(b.title) || has(b.author)).map(b => [b.id, b.title, [b.author, ({ want: 'Up next', reading: 'Reading', finished: 'Finished' })[bookStatus(b)]].filter(Boolean).join(' · ')])],
       ['Games', 'games', games.filter(g => has(g.title)).map(g => [g.id, g.title, [g.platform, ({ backlog: 'Backlog', playing: 'Playing', beaten: 'Beaten', hundred: '100%' })[gameStatus(g)]].filter(Boolean).join(' · ')])],
-      ['Notes', 'notes', notes.filter(n => has(n.text)).map(n => [n.id, n.text, shortDate(n.created)])]
+      ['Notes', 'notes', notes.filter(n => has(n.text)).map(n => [n.id, n.text, shortDate(n.created)])],
+      ['Anime', 'anime', library.filter(x => x.kind === 'anime' && !x.tbr && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
+      ['Manga', 'manga', library.filter(x => x.kind === 'manga' && !x.tbr && (has(x.title) || has(x.lead1) || has(x.lead2))).map(x => [x.id, x.title, [x.lead1, x.lead2].filter(Boolean).join(' & ')])],
+      ['TBR', 'tbr', library.filter(x => x.tbr && has(x.title)).map(x => [x.id, x.title, x.kind === 'anime' ? 'Anime' : 'Manga'])]
     ];
     const html = groups.filter(g => g[2].length).map(([label, tab, rows]) => `
       <div class="list-label"><span>${label} · ${rows.length}</span></div>
@@ -1968,7 +2351,7 @@
   }
 
   function exportState() {
-    const data = JSON.stringify({ version: 5, shows, state, progress, books, games, todos, cats, reminders: notes, look }, null, 2);
+    const data = JSON.stringify({ version: 5, shows, state, progress, books, games, todos, cats, reminders: notes, library, look }, null, 2);
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -1994,6 +2377,7 @@
           notes = isArr(d.reminders) ? d.reminders : [];
           todos = isArr(d.todos) ? d.todos : [];
           if (isArr(d.cats)) cats = d.cats.filter(c => typeof c === 'string' && c);
+          library = isArr(d.library) ? d.library : [];
           progress = isObj(d.progress) ? d.progress : {};
           books = isArr(d.books) ? d.books : [];
           games = isArr(d.games) ? d.games : [];
@@ -2010,13 +2394,14 @@
 
   function resetAll() {
     if (!confirm('Wipe everything (shows, books, games, to-dos, notes)? Export first if you want a backup.')) return;
-    state = {}; progress = {}; notes = []; todos = []; books = []; games = [];
+    state = {}; progress = {}; notes = []; todos = []; books = []; games = []; library = [];
     shows = [];
     saveAll();
     renderAll();
   }
 
   function saveAll() {
+    save(LIB_KEY, library);
     save(SHOWS_KEY, shows); save(STATE_KEY, state); save(PROGRESS_KEY, progress);
     save(BOOKS_KEY, books); save(GAMES_KEY, games); save(TODOS_KEY, todos); save(CATS_KEY, cats); save(NOTES_KEY, notes);
   }
@@ -2029,21 +2414,26 @@
     green:  ['#A7F070', '#6FB83F', '#A7F070', '#3B7F1D'],
     cyan:   ['#73EFF7', '#3FB8C2', '#73EFF7', '#17808A'],
     blue:   ['#41A6F6', '#2A72B0', '#41A6F6', '#2A72B0'],
-    pink:   ['#FF8FB1', '#C9607F', '#FF8FB1', '#B3456A']
+    pink:   ['#FF8FB1', '#C9607F', '#FF8FB1', '#B3456A'],
+    rose:   ['#F06292', '#C2456E', '#F48FB1', '#C2456E'],
+    lilac:  ['#C3A6F2', '#9A7BD1', '#CDB4F6', '#7B4FC2']
   }; // [fill, edge, text on dark, text on light]
   const FONTS = {
     pixel: { head: "'Silkscreen', monospace", body: "'Pixelify Sans', monospace" },
     clean: { head: "-apple-system, system-ui, 'Segoe UI', Roboto, sans-serif", body: "-apple-system, system-ui, 'Segoe UI', Roboto, sans-serif" },
-    mono:  { head: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", body: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }
+    mono:  { head: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", body: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" },
+    round: { head: "'Quicksand', -apple-system, system-ui, sans-serif", body: "'Quicksand', -apple-system, system-ui, sans-serif" }
   };
   const SIZES = { s: 0.9, m: 1, l: 1.12, xl: 1.25 };
-  const LOOK_DEFAULT = { theme: 'dark', accent: 'orange', head: 'pixel', body: 'pixel', size: 'm' };
+  const LOOK_DEFAULT = { theme: 'dark', accent: 'orange', head: 'pixel', body: 'pixel', size: 'm', layout: 'tracker' };
   let look = Object.assign({}, LOOK_DEFAULT);
 
   function applyLook() {
     const root = document.documentElement;
-    const light = look.theme === 'light';
-    root.dataset.theme = light ? 'light' : 'dark';
+    const theme = ['light', 'sakura'].includes(look.theme) ? look.theme : 'dark';
+    const light = theme !== 'dark';
+    root.dataset.theme = theme;
+    root.dataset.layout = look.layout === 'library' ? 'library' : 'tracker';
     const a = ACCENTS[look.accent] || ACCENTS.orange;
     root.style.setProperty('--accent', a[0]);
     root.style.setProperty('--accent-edge', a[1]);
@@ -2051,7 +2441,7 @@
     root.style.setProperty('--px', (FONTS[look.head] || FONTS.pixel).head);
     root.style.setProperty('--body', (FONTS[look.body] || FONTS.pixel).body);
     root.style.setProperty('--fs', SIZES[look.size] || 1);
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', light ? '#E9EDF2' : '#1A1C2C');
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'sakura' ? '#FFF0F6' : light ? '#E9EDF2' : '#1A1C2C');
     document.querySelectorAll('.seg[data-set]').forEach(seg => {
       seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === look[seg.dataset.set]));
     });
@@ -2062,9 +2452,15 @@
   document.querySelectorAll('.seg[data-set]').forEach(seg => seg.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
+    const before = look.layout;
     look[seg.dataset.set] = b.dataset.v;
+    if (seg.dataset.set === 'layout' && b.dataset.v === 'library' && before !== 'library' && look.theme === 'dark') {
+      // First switch to the anime + manga layout: start it in the pink theme.
+      Object.assign(look, { theme: 'sakura', accent: 'pink', head: 'round', body: 'round' });
+    }
     save(LOOK_KEY, look);
     applyLook();
+    if (seg.dataset.set === 'layout') lastTab = defaultTab();
   }));
   document.getElementById('swatches').addEventListener('click', e => {
     const b = e.target.closest('.swatch');
@@ -2085,7 +2481,7 @@
   const SB_KEY = 'sb_publishable_4ZsqPQ8cCckNizfdbugc4w_F9PDlwvD';
   const SESSION_KEY = 'backlog:session';
   const SYNC_KEY = 'backlog:sync';
-  const DATA_KEYS = [SHOWS_KEY, STATE_KEY, PROGRESS_KEY, BOOKS_KEY, GAMES_KEY, TODOS_KEY, CATS_KEY, NOTES_KEY, LOOK_KEY];
+  const DATA_KEYS = [SHOWS_KEY, STATE_KEY, PROGRESS_KEY, BOOKS_KEY, GAMES_KEY, TODOS_KEY, CATS_KEY, NOTES_KEY, LIB_KEY, LOOK_KEY];
 
   let session = load(SESSION_KEY, null, isObj);
   let syncMeta = Object.assign({ syncedAt: null, dirty: false }, load(SYNC_KEY, {}, isObj));
@@ -2147,10 +2543,10 @@
   }
 
   function snapshot() {
-    return { v: 5, shows, state, progress, books, games, todos, cats, reminders: notes, look };
+    return { v: 5, shows, state, progress, books, games, todos, cats, reminders: notes, library, look };
   }
   function localHasData() {
-    return shows.length || books.length || games.length || todos.length || notes.length;
+    return shows.length || books.length || games.length || todos.length || notes.length || library.length;
   }
   function applyData(d) {
     if (!isObj(d)) return;
@@ -2162,6 +2558,7 @@
     games = isArr(d.games) ? d.games : [];
     todos = isArr(d.todos) ? d.todos : [];
     if (isArr(d.cats)) { cats = d.cats.filter(c => typeof c === 'string' && c); save(CATS_KEY, cats); }
+    library = isArr(d.library) ? d.library.filter(x => x && x.id && x.title) : [];
     notes = isArr(d.reminders) ? d.reminders : [];
     if (isObj(d.look)) { look = Object.assign({}, LOOK_DEFAULT, d.look); save(LOOK_KEY, look); applyLook(); }
     saveAll();
@@ -2217,7 +2614,7 @@
     try {
       const row = await pullRemote();
       const remoteHas = row && isObj(row.data) &&
-        ['shows', 'books', 'games', 'todos', 'reminders'].some(k => isArr(row.data[k]) && row.data[k].length);
+        ['shows', 'books', 'games', 'todos', 'reminders', 'library'].some(k => isArr(row.data[k]) && row.data[k].length);
       if (!row || !remoteHas) {
         await pushLocal();
       } else if (!localHasData()) {
@@ -2374,7 +2771,7 @@
     syncMeta = { syncedAt: null, dirty: false };
     applyingRemote = true;
     shows = []; state = {}; progress = {}; books = []; games = []; todos = []; notes = [];
-    cats = DEFAULT_CATS.slice(); todoCat = 'all';
+    cats = DEFAULT_CATS.slice(); todoCat = 'all'; library = [];
     saveAll();
     applyingRemote = false;
     acct = { step: 'email', email: '', msg: 'Signed out', err: false, status: 'idle', choice: null };
@@ -2425,7 +2822,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW:', e.message)));
   }
-  function renderAll() { renderTodos(); renderShows(); renderBooks(); renderGames(); renderNotes(); }
+  function renderAll() { renderTodos(); renderShows(); renderBooks(); renderGames(); renderNotes(); renderLibrary(); }
 
   (function init() {
     state = load(STATE_KEY, {}, isObj);
@@ -2435,6 +2832,7 @@
     cats = load(CATS_KEY, DEFAULT_CATS.slice(), isArr).filter(c => typeof c === 'string' && c);
     books = load(BOOKS_KEY, [], isArr).filter(b => b && b.id && b.title);
     games = load(GAMES_KEY, [], isArr).filter(g => g && g.id && g.title);
+    library = load(LIB_KEY, [], isArr).filter(x => x && x.id && x.title);
     const saved = load(SHOWS_KEY, null, isArr);
     if (saved) {
       shows = saved.filter(s => s && s.id && s.title);
@@ -2452,7 +2850,7 @@
     if (session) acct.step = 'in';
     renderAccount();
     if (!session && !load(GUEST_KEY, false, v => v === true)) openAuth('signin');
-    setTab('todo');
+    setTab(defaultTab());
     if (session) syncNow();
   })();
 </script>
