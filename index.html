@@ -300,6 +300,9 @@
   html[data-theme="sakura"] .seg button, html[data-theme="sakura"] .ghost-btn, html[data-theme="sakura"] .gear,
   html[data-theme="sakura"] .add-input, html[data-theme="sakura"] .del, html[data-theme="sakura"] .file-btn { border-radius: 10px; }
 
+  /* Anime + manga layout: finished titles stay readable (no strike-through) */
+  html[data-layout="library"] .card.is-done .card-title { text-decoration: none; color: var(--text); }
+
   /* === SETTINGS === */
   .set-group { background: var(--panel); box-shadow: inset 0 -4px 0 var(--panel-edge); padding: 14px 14px 18px; margin-bottom: 12px; }
   .set-title { font-family: var(--px); font-size: calc(13px * var(--fs)); margin-bottom: 4px; }
@@ -663,6 +666,7 @@
       <button class="chip active" data-mf="all">All</button>
       <button class="chip" data-mf="physical">Physical</button>
       <button class="chip" data-mf="digital">Digital</button>
+      <button class="chip" data-mf="completed">Completed</button>
     </div>
     <div id="manga-list"></div>
   </section>
@@ -740,7 +744,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.3</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.4</span>
     </div>
   </section>
 
@@ -1987,7 +1991,9 @@
 
   function renderManga() {
     const all = library.filter(x => x.kind === 'manga');
-    const list = all.filter(x => mangaFilter === 'all' || (mangaFilter === 'digital' ? x.format === 'digital' : x.format !== 'digital'));
+    const list = all.filter(x => mangaFilter === 'all'
+      || (mangaFilter === 'completed' ? listOf(x) === 'done'
+        : mangaFilter === 'digital' ? x.format === 'digital' : x.format !== 'digital'));
     const by = l => list.filter(x => listOf(x) === l);
     const html =
       section('sec-active', 'Reading', by('current').sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)), mangaCard) +
