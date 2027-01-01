@@ -217,7 +217,7 @@
   .tasks { background: var(--bg); padding: 8px; margin-top: 2px; }
   .task { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
   .task .check { width: 36px; height: 36px; background: var(--panel); }
-  .task.done .check { background: var(--green); }
+  .task.done .check { background: var(--green); color: var(--ink); }
   .task.done .check svg { visibility: visible; }
   .task-text { flex: 1; min-width: 0; font-size: calc(15px * var(--fs)); overflow-wrap: anywhere; }
   .task.done .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--t-green); }
@@ -243,6 +243,47 @@
   .edit-actions { display: flex; gap: 8px; margin-top: 10px; }
   .edit-actions .add-btn { flex: 1; min-height: 44px; }
   .edit-actions .ghost-btn { min-height: 44px; }
+  .item.editing .field-label { display: block; margin: 12px 0 0; }
+  .item.editing .task-form .add-input { width: auto; flex: 1; min-width: 0; }
+  .date-in {
+    appearance: none; -webkit-appearance: none; min-height: 38px; min-width: 124px; padding: 6px 10px; border: 0; border-radius: 0;
+    font-family: var(--body); font-size: 16px; color: var(--text); background: var(--bg); box-shadow: inset 0 -3px 0 var(--well-edge);
+  }
+  .date-in.on { background: var(--accent); color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent-edge); }
+
+  /* === TO-DO DATES, PRIORITY, SUBTASKS === */
+  /* iOS draws an empty date box with no text, so label it. */
+  .date-wrap { position: relative; display: inline-flex; }
+  .date-wrap.blank::after {
+    content: 'Pick date'; position: absolute; inset: 0 0 3px; display: flex; align-items: center; justify-content: center; pointer-events: none;
+    font-family: var(--px); font-size: calc(12px * var(--fs)); color: var(--muted);
+  }
+  .date-wrap.blank .date-in { color: transparent; }
+  .date-wrap.blank .date-in::-webkit-calendar-picker-indicator { opacity: 0; }
+  #todo-views { margin-bottom: 10px; }
+  #todo-views button:not(.on) { background: var(--panel); box-shadow: inset 0 -3px 0 var(--panel-edge); }
+  #todo-views .late { color: var(--t-red); }
+  #todo-views .on .late { color: inherit; }
+  #todo-when { display: none; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
+  #todo-when.show { display: flex; }
+  #todo-when .chip { min-height: 38px; padding: 8px 10px; }
+  #todo-when .date-in { background: var(--panel); box-shadow: inset 0 -3px 0 var(--panel-edge); }
+  #todo-when .date-in.on { background: var(--accent); box-shadow: inset 0 -3px 0 var(--accent-edge); }
+  #panel-todo .item { flex-wrap: wrap; }
+  #panel-todo .item.editing { display: block; }
+  .item-main { flex: 1; min-width: 0; cursor: pointer; }
+  .item-main .item-text { display: block; }
+  .item-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; font-family: var(--px); font-size: calc(11px * var(--fs)); color: var(--muted); }
+  .item-meta .late { color: var(--t-red); }
+  .item-meta .now { color: var(--t-accent); }
+  .item-meta .p-high { color: var(--t-red); }
+  .item-meta .p-med { color: var(--t-yellow); }
+  .item.done .item-meta span { color: var(--muted); }
+  .item.pr-high:not(.done):not(.swiping) .check { box-shadow: inset 0 0 0 3px var(--red); }
+  .item.pr-med:not(.done):not(.swiping) .check { box-shadow: inset 0 0 0 3px var(--yellow); }
+  .subs { flex-basis: 100%; min-width: 0; }
+  .subs .tasks-toggle { margin-top: 0; }
+  .list-label.late { color: var(--t-red); }
 
   /* === LAYOUTS === */
   html[data-layout="library"] .tab[data-lay="tracker"],
@@ -508,11 +549,13 @@
 
   <!-- ===== TO-DO ===== -->
   <section class="panel" id="panel-todo">
+    <div class="seg" id="todo-views"></div>
     <div class="chips" id="todo-cats"></div>
     <form class="add-form" onsubmit="return addTodo(event)">
       <input class="add-input" id="todo-input" type="text" placeholder="Add a to-do" maxlength="200" autocomplete="off">
       <button class="add-btn" type="submit">ADD</button>
     </form>
+    <div id="todo-when"></div>
     <div id="todo-open"></div>
     <div id="todo-done-wrap"></div>
   </section>
@@ -747,7 +790,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.9</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 6.0</span>
     </div>
   </section>
 
@@ -2597,10 +2640,103 @@
   }
 
   // ===== TO-DO =====
+  // Optional fields on a to-do: due 'YYYY-MM-DD' (local day), prio 'high' | 'med' | 'low',
+  // repeat 'day' | 'weekday' | 'week' | 'month' | 'year', rday (day of month a repeat aims for),
+  // series (shared by every round of a repeat), next (id of the round made when this one was checked off),
+  // subs [{ id, text, done }].
+  const PRIOS = [['', 'None'], ['high', 'High'], ['med', 'Medium'], ['low', 'Low']];
+  const REPEATS = [['', 'Never'], ['day', 'Daily'], ['weekday', 'Weekdays'], ['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']];
+  const prioOf = t => ['high', 'med', 'low'].includes(t.prio) ? t.prio : '';
+  const prioRank = t => ({ high: 0, med: 1, '': 2, low: 3 })[prioOf(t)];
+  const repeatOf = t => REPEATS.some(x => x[0] && x[0] === t.repeat) ? t.repeat : '';
+  const subsOf = t => isArr(t.subs) ? t.subs.filter(x => x && x.id) : [];
+  const dayStr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const dayDate = str => { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d); };
+  const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && dayStr(dayDate(v)) === v;
+  const addDays = (str, n) => { const d = dayDate(str); d.setDate(d.getDate() + n); return dayStr(d); };
+  const today = () => dayStr(new Date());
+  const dueOf = t => isDay(t.due) ? t.due : '';
+  function dayLabel(str) {
+    const now = today();
+    if (str === now) return 'Today';
+    if (str === addDays(now, 1)) return 'Tomorrow';
+    if (str === addDays(now, -1)) return 'Yesterday';
+    const d = dayDate(str);
+    return d.toLocaleDateString('en-US', Object.assign({ weekday: 'short', month: 'short', day: 'numeric' }, d.getFullYear() === dayDate(now).getFullYear() ? {} : { year: 'numeric' }));
+  }
+  // The next round of a repeat: always after today, so missed rounds don't pile up.
+  function nextDue(due, repeat, rday) {
+    const now = today();
+    const aim = (y, m) => dayStr(new Date(y, m, Math.min(rday || dayDate(due).getDate(), new Date(y, m + 1, 0).getDate())));
+    let d = due;
+    for (let i = 0; i < 20000; i++) {
+      const x = dayDate(d);
+      if (repeat === 'week') d = addDays(d, 7);
+      else if (repeat === 'month') d = aim(x.getFullYear(), x.getMonth() + 1);
+      else if (repeat === 'year') d = aim(x.getFullYear() + 1, x.getMonth());
+      else {
+        d = addDays(d, 1);
+        if (repeat === 'weekday') while ([0, 6].includes(dayDate(d).getDay())) d = addDays(d, 1);
+      }
+      if (d > now) return d;
+    }
+    return addDays(now, 1);
+  }
+
+  let todoView = 'all', newDue = null;
+  const openSubs = new Set();
+  const inTodoView = (t, v = todoView) => v === 'today' ? !!dueOf(t) && dueOf(t) <= today() : v === 'upcoming' ? dueOf(t) > today() : true;
+  const viewDue = () => todoView === 'today' ? today() : todoView === 'upcoming' ? addDays(today(), 1) : '';
+  function setTodoView(v) { todoView = v; newDue = null; editingTodo = null; renderTodos(); }
+
+  function renderTodoViews() {
+    const open = todos.filter(t => !t.done);
+    const late = open.filter(t => dueOf(t) && dueOf(t) < today()).length;
+    const n = { all: open.length, today: open.filter(t => inTodoView(t, 'today')).length, upcoming: open.filter(t => inTodoView(t, 'upcoming')).length };
+    document.getElementById('todo-views').innerHTML = [['today', 'Today'], ['upcoming', 'Upcoming'], ['all', 'All']].map(([v, label]) =>
+      `<button type="button" class="${todoView === v ? 'on' : ''}" data-view="${v}">${label}${n[v] ? ` <span class="${v === 'today' && late ? 'late' : ''}">${n[v]}</span>` : ''}</button>`).join('');
+  }
+  document.getElementById('todo-views').addEventListener('click', e => {
+    const b = e.target.closest('[data-view]');
+    if (b) setTodoView(b.dataset.view);
+  });
+
+  // Date chips, shared by the add box and the editor.
+  function dueChips(due, attr) {
+    const now = today(), tom = addDays(now, 1);
+    const chip = (v, label) => `<button type="button" class="chip ${due === v ? 'active' : ''}" ${attr}="${v}">${label}</button>`;
+    const other = due && due !== now && due !== tom;
+    return chip('', 'No date') + chip(now, 'Today') + chip(tom, 'Tomorrow') +
+      `<span class="date-wrap ${other ? '' : 'blank'}"><input type="date" class="date-in ${other ? 'on' : ''}" ${attr}-pick aria-label="Pick a date" value="${other ? due : ''}"></span>`;
+  }
+  // iOS fires "change" on every turn of the date wheel. Replacing the input would close it, so only restyle around it.
+  function markDue(input, due, attr) {
+    input.classList.toggle('on', !!due && due !== today() && due !== addDays(today(), 1));
+    input.parentElement.classList.toggle('blank', !input.value);
+    input.closest('.edit-cats, #todo-when').querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.getAttribute(attr) === due));
+  }
+  // The add box only shows date chips once there is text in it.
+  function drawTodoWhen() {
+    const box = document.getElementById('todo-when');
+    const on = !!document.getElementById('todo-input').value.trim();
+    box.classList.toggle('show', on);
+    box.innerHTML = on ? dueChips(newDue === null ? viewDue() : newDue, 'data-new-due') : '';
+  }
+  document.getElementById('todo-input').addEventListener('input', () => {
+    if (!!document.getElementById('todo-input').value.trim() !== document.getElementById('todo-when').classList.contains('show')) drawTodoWhen();
+  });
+  document.getElementById('todo-when').addEventListener('click', e => {
+    const b = e.target.closest('[data-new-due]');
+    if (b) { newDue = b.dataset.newDue; drawTodoWhen(); }
+  });
+  document.getElementById('todo-when').addEventListener('change', e => {
+    if (e.target.matches('[data-new-due-pick]')) { newDue = isDay(e.target.value) ? e.target.value : ''; markDue(e.target, newDue, 'data-new-due'); }
+  });
+
   const catOf = t => cats.includes(t.cat) ? t.cat : '';
 
   function renderTodoCats() {
-    const count = c => todos.filter(t => !t.done && (c === 'all' || catOf(t) === c)).length;
+    const count = c => todos.filter(t => !t.done && inTodoView(t) && (c === 'all' || catOf(t) === c)).length;
     const chip = (v, label) => {
       const n = count(v);
       if (catEdit && v !== 'all') return `<button class="chip cat-edit" type="button" data-cat-del="${esc(v)}">${esc(label)}<span class="x">✕</span></button>`;
@@ -2612,6 +2748,7 @@
         ? '<button class="chip dashed" type="button" data-cat-act="done">Done</button>'
         : '<button class="chip dashed" type="button" data-cat-act="new">+ New</button><button class="chip dashed" type="button" data-cat-act="edit">Edit</button>');
     document.getElementById('todo-input').placeholder = todoCat === 'all' ? 'Add a to-do' : 'Add to ' + todoCat;
+    drawTodoWhen();
   }
 
   document.getElementById('todo-cats').addEventListener('click', e => {
@@ -2643,87 +2780,201 @@
 
   function renderTodos() {
     if (todoCat !== 'all' && !cats.includes(todoCat)) todoCat = 'all';
+    if (editingTodo && !todos.some(t => t.id === editingTodo)) editingTodo = null;
+    renderTodoViews();
     renderTodoCats();
-    const inView = t => todoCat === 'all' || catOf(t) === todoCat;
-    const open = todos.filter(t => !t.done && inView(t)).sort((a, b) => b.created - a.created);
-    const done = todos.filter(t => t.done && inView(t)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-    let html = '';
-    if (!open.length) html = '<div class="empty">All clear</div>';
-    else if (todoCat === 'all') {
-      const groups = [''].concat(cats).map(c => [c, open.filter(t => catOf(t) === c)]).filter(g => g[1].length);
-      html = groups.length === 1 && groups[0][0] === ''
-        ? open.map(todoItem).join('')
-        : groups.map(([c, list]) => `
-            <div class="list-label todo-cat-head"><span>${esc(c || 'No category')} · ${list.length}</span></div>
-            ${list.map(todoItem).join('')}`).join('');
-    } else html = open.map(todoItem).join('');
-    document.getElementById('todo-open').innerHTML = html;
+    const now = today();
+    const open = todos.filter(t => !t.done && inCat(t) && inTodoView(t));
+    const byDue = (a, b) => (dueOf(a) < dueOf(b) ? -1 : dueOf(a) > dueOf(b) ? 1 : 0) || prioRank(a) - prioRank(b) || b.created - a.created;
+    const group = (label, list, cls = '') => list.length ? `
+      <div class="list-label todo-cat-head ${cls}"><span>${esc(label)} · ${list.length}</span></div>
+      ${list.map(todoItem).join('')}` : '';
+    const dated = open.filter(dueOf).sort(byDue);
+    const late = dated.filter(t => dueOf(t) < now), due = dated.filter(t => dueOf(t) === now), later = dated.filter(t => dueOf(t) > now);
+    let html = group('Overdue', late, 'late') + group('Today', due);
+    if (todoView === 'upcoming') html += [...new Set(later.map(dueOf))].map(d => group(dayLabel(d), later.filter(t => dueOf(t) === d))).join('');
+    else html += group('Upcoming', later);
+    if (todoView === 'all') {
+      // No date: grouped by category, as before.
+      const rest = open.filter(t => !dueOf(t)).sort(byDue);
+      const groups = [''].concat(cats).map(c => [c, rest.filter(t => catOf(t) === c)]).filter(g => g[1].length);
+      if (todoCat !== 'all' || (groups.length === 1 && groups[0][0] === '')) html += html ? group('No date', rest) : rest.map(todoItem).join('');
+      else html += groups.map(([c, list]) => group(c || 'No category', list)).join('');
+    }
+    document.getElementById('todo-open').innerHTML = html ||
+      `<div class="empty">${todoView === 'today' ? 'Nothing due today' : todoView === 'upcoming' ? 'Nothing coming up' : 'All clear'}</div>`;
+    const done = doneInView();
     document.getElementById('todo-done-wrap').innerHTML = done.length ? `
-      <div class="list-label"><span>Done · ${done.length}</span><button class="text-btn" onclick="clearDone()">Clear done</button></div>
+      <div class="list-label"><span>${todoView === 'today' ? 'Done today' : 'Done'} · ${done.length}</span><button class="text-btn" onclick="clearDone()">Clear done</button></div>
       ${done.map(todoItem).join('')}` : '';
     document.getElementById('tab-todo-n').textContent = todos.filter(t => !t.done).length || '';
   }
-  // Tap a to-do's text to edit it and change its category.
-  let editingTodo = null, editCat = '';
+  const inCat = t => todoCat === 'all' || catOf(t) === todoCat;
+  // Exactly what the Done list shows, so "Clear done" never removes something you can't see.
+  function doneInView() {
+    if (todoView === 'upcoming') return [];
+    return todos.filter(t => t.done && inCat(t) && (todoView === 'all' || (t.doneAt && dayStr(new Date(t.doneAt)) === today())))
+      .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  }
+
+  // Tap a to-do to edit it. Changes sit in editDraft until SAVE, so a sync redraw can't wipe them.
+  let editingTodo = null, editDraft = null;
   function todoEditor(t) {
-    const chip = (v, label) => `<button type="button" class="chip ${editCat === v ? 'active' : ''}" data-edit-cat="${esc(v)}">${esc(label)}</button>`;
+    const d = editDraft;
+    const chips = (list, cur, attr) => list.map(([v, label]) => `<button type="button" class="chip ${cur === v ? 'active' : ''}" ${attr}="${esc(v)}">${esc(label)}</button>`).join('');
     return `
       <div class="item editing" data-id="${esc(t.id)}">
-        <input class="add-input" id="todo-edit-input" type="text" maxlength="200" autocomplete="off" value="${esc(t.text)}">
-        <div class="edit-cats">${chip('', 'No category')}${cats.map(c => chip(c, c)).join('')}</div>
+        <input class="add-input" id="todo-edit-input" type="text" maxlength="200" autocomplete="off" value="${esc(d.text)}">
+        <span class="field-label">Due</span>
+        <div class="edit-cats">${dueChips(d.due, 'data-edit-due')}</div>
+        <span class="field-label">Priority</span>
+        <div class="edit-cats">${chips(PRIOS, d.prio, 'data-edit-prio')}</div>
+        <span class="field-label">Repeat</span>
+        <div class="edit-cats">${chips(REPEATS, d.repeat, 'data-edit-repeat')}</div>
+        <span class="field-label">Category</span>
+        <div class="edit-cats">${chips([['', 'No category']].concat(cats.map(c => [c, c])), d.cat, 'data-edit-cat')}</div>
+        <span class="field-label">Subtasks</span>
+        ${d.subs.map(x => `
+          <div class="task ${x.done ? 'done' : ''}">
+            <span class="task-text">${esc(x.text)}</span>
+            <button type="button" class="del" data-edit-sub-del="${esc(x.id)}" aria-label="Remove subtask">DEL</button>
+          </div>`).join('')}
+        <div class="task-form">
+          <input class="add-input" id="todo-edit-sub" type="text" maxlength="160" autocomplete="off" placeholder="Add a subtask" value="${esc(d.newSub)}">
+          <button type="button" class="add-btn" data-edit-act="sub">ADD</button>
+        </div>
         <div class="edit-actions">
           <button type="button" class="ghost-btn" data-edit-act="cancel">CANCEL</button>
           <button type="button" class="add-btn" data-edit-act="save">SAVE</button>
         </div>
       </div>`;
   }
+  function redrawEditor() {
+    const el = document.querySelector('#panel-todo .item.editing'), t = todos.find(x => x.id === editingTodo);
+    if (el && t) el.outerHTML = todoEditor(t); else renderTodos();
+  }
   function startEditTodo(id) {
     const t = todos.find(x => x.id === id);
     if (!t) return;
     editingTodo = id;
-    editCat = catOf(t);
+    editDraft = { text: t.text, cat: catOf(t), due: dueOf(t), prio: prioOf(t), repeat: repeatOf(t), subs: subsOf(t).map(x => Object.assign({}, x)), newSub: '' };
     renderTodos();
-    const inp = document.getElementById('todo-edit-input');
-    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
   }
+  function addDraftSub() {
+    const text = editDraft.newSub.trim();
+    if (text) editDraft.subs.push({ id: uid('sub'), text, done: false });
+    editDraft.newSub = '';
+  }
+  // Only store fields that are set, so plain to-dos stay plain.
+  function setField(t, k, v) { if (v && (!isArr(v) || v.length)) t[k] = v; else delete t[k]; }
   function saveEditTodo() {
-    const t = todos.find(x => x.id === editingTodo);
-    const inp = document.getElementById('todo-edit-input');
-    if (t && inp) {
-      const text = inp.value.trim();
-      if (text) t.text = text;
-      t.cat = editCat;
+    const t = todos.find(x => x.id === editingTodo), d = editDraft;
+    if (t && d) {
+      addDraftSub();   // text typed but not added yet still counts
+      if (d.text.trim()) t.text = d.text.trim();
+      if (d.repeat && !d.due) d.due = today();
+      if (d.due !== dueOf(t) || d.repeat !== repeatOf(t)) setField(t, 'rday', d.repeat === 'month' || d.repeat === 'year' ? dayDate(d.due).getDate() : 0);
+      t.cat = d.cat;
+      setField(t, 'due', d.due);
+      setField(t, 'prio', d.prio);
+      setField(t, 'repeat', d.repeat);
+      setField(t, 'subs', d.subs);
       save(TODOS_KEY, todos);
+      if (!t.done && !inTodoView(t)) showToast(dueOf(t) ? 'Moved to ' + dayLabel(dueOf(t)) : 'Moved to No date');
     }
     editingTodo = null;
     renderTodos();
   }
   document.getElementById('panel-todo').addEventListener('click', e => {
-    const c = e.target.closest('[data-edit-cat]');
-    if (c) {
-      editCat = c.dataset.editCat;
-      c.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === c));
+    const pick = (attr, key) => {
+      const b = e.target.closest('[' + attr + ']');
+      if (!b || !editDraft) return false;
+      editDraft[key] = b.getAttribute(attr);
+      if (key === 'repeat' && editDraft.repeat && !editDraft.due) editDraft.due = today();
+      if (key === 'due' && !editDraft.due) editDraft.repeat = '';   // a repeat needs a date
+      redrawEditor();
+      return true;
+    };
+    if (pick('data-edit-cat', 'cat') || pick('data-edit-prio', 'prio') || pick('data-edit-repeat', 'repeat') || pick('data-edit-due', 'due')) return;
+    const del = e.target.closest('[data-edit-sub-del]');
+    if (del) { editDraft.subs = editDraft.subs.filter(x => x.id !== del.dataset.editSubDel); redrawEditor(); return; }
+    const a = e.target.closest('[data-edit-act]');
+    if (a) {
+      if (a.dataset.editAct === 'save') saveEditTodo();
+      else if (a.dataset.editAct === 'sub') { addDraftSub(); redrawEditor(); document.getElementById('todo-edit-sub').focus(); }
+      else { editingTodo = null; renderTodos(); }
       return;
     }
-    const a = e.target.closest('[data-edit-act]');
-    if (a) { a.dataset.editAct === 'save' ? saveEditTodo() : (editingTodo = null, renderTodos()); return; }
-    const txt = e.target.closest('.item-text.tap');
-    if (txt && !editingTodo) startEditTodo(txt.closest('.item').dataset.id);
+    const sub = e.target.closest('[data-sub]');
+    if (sub) { toggleSub(sub.closest('.item').dataset.id, sub.dataset.sub); return; }
+    const tog = e.target.closest('[data-subs-toggle]');
+    if (tog) {
+      const id = tog.closest('.item').dataset.id;
+      openSubs.has(id) ? openSubs.delete(id) : openSubs.add(id);
+      renderTodos();
+      return;
+    }
+    const main = e.target.closest('.item-main');
+    if (main && !editingTodo) startEditTodo(main.closest('.item').dataset.id);
+  });
+  document.getElementById('panel-todo').addEventListener('input', e => {
+    if (!editDraft) return;
+    if (e.target.id === 'todo-edit-input') editDraft.text = e.target.value;
+    if (e.target.id === 'todo-edit-sub') editDraft.newSub = e.target.value;
+  });
+  document.getElementById('panel-todo').addEventListener('change', e => {
+    if (editDraft && e.target.matches('[data-edit-due-pick]')) {
+      editDraft.due = isDay(e.target.value) ? e.target.value : '';
+      markDue(e.target, editDraft.due, 'data-edit-due');
+      if (!editDraft.due && editDraft.repeat) {
+        editDraft.repeat = '';
+        document.querySelectorAll('#panel-todo [data-edit-repeat]').forEach(c => c.classList.toggle('active', !c.dataset.editRepeat));
+      }
+    }
   });
   document.getElementById('panel-todo').addEventListener('keydown', e => {
     if (e.target.id === 'todo-edit-input' && e.key === 'Enter') { e.preventDefault(); saveEditTodo(); }
-    if (e.target.id === 'todo-edit-input' && e.key === 'Escape') { editingTodo = null; renderTodos(); }
+    if (e.target.id === 'todo-edit-sub' && e.key === 'Enter') { e.preventDefault(); addDraftSub(); redrawEditor(); document.getElementById('todo-edit-sub').focus(); }
+    if (['todo-edit-input', 'todo-edit-sub'].includes(e.target.id) && e.key === 'Escape') { editingTodo = null; renderTodos(); }
   });
+
+  function toggleSub(id, subId) {
+    const t = todos.find(x => x.id === id), x = t && subsOf(t).find(i => i.id === subId);
+    if (!x) return;
+    x.done = !x.done;
+    save(TODOS_KEY, todos);
+    renderTodos();
+  }
 
   function todoItem(t) {
     if (t.id === editingTodo) return todoEditor(t);
-    const tag = t.done && todoCat === 'all' && catOf(t) ? `<span class="cat-tag">${esc(catOf(t))}</span>` : '';
+    const due = dueOf(t), now = today(), p = prioOf(t), rep = repeatOf(t), subs = subsOf(t);
+    const meta = [
+      due ? `<span class="${t.done ? '' : due < now ? 'late' : due === now ? 'now' : ''}">${dayLabel(due)}</span>` : '',
+      p ? `<span class="p-${p}">${PRIOS.find(x => x[0] === p)[1]}</span>` : '',
+      rep ? `<span>${REPEATS.find(x => x[0] === rep)[1]}</span>` : '',
+      // Undated open to-dos already sit under their category heading.
+      (due || t.done) && todoCat === 'all' && catOf(t) ? `<span>${esc(catOf(t))}</span>` : ''
+    ].join('');
+    const open = openSubs.has(t.id);
+    const list = subs.length ? `
+      <div class="subs">
+        <button type="button" class="tasks-toggle" data-subs-toggle="1"><span>Subtasks <b>${subs.filter(x => x.done).length}/${subs.length}</b></span><span>${open ? 'Hide' : 'Show'}</span></button>
+        ${open ? `<div class="tasks">${subs.map(x => `
+          <div class="task ${x.done ? 'done' : ''}">
+            <button type="button" class="check" data-sub="${esc(x.id)}" aria-label="${x.done ? 'Mark not done' : 'Mark done'}">${ICONS.check}</button>
+            <span class="task-text">${esc(x.text)}</span>
+          </div>`).join('')}</div>` : ''}
+      </div>` : '';
     return `
-      <div class="item ${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
+      <div class="item ${t.done ? 'done' : ''} ${p ? 'pr-' + p : ''}" data-id="${esc(t.id)}">
         <button class="check" onclick="toggleTodo('${esc(t.id)}')" aria-label="${t.done ? 'Mark not done' : 'Mark done'}">${ICONS.check}</button>
-        <span class="item-text tap" role="button" aria-label="Edit">${esc(t.text)}</span>
-        ${tag}
+        <div class="item-main" role="button" aria-label="Edit">
+          <span class="item-text">${esc(t.text)}</span>
+          ${meta ? `<div class="item-meta">${meta}</div>` : ''}
+        </div>
         ${delBtn('todo', t.id)}
+        ${list}
       </div>`;
   }
   function addTodo(e) {
@@ -2731,24 +2982,61 @@
     const input = document.getElementById('todo-input');
     const text = input.value.trim();
     if (!text) return false;
-    todos.push({ id: uid('todo'), text, done: false, created: Date.now(), cat: todoCat === 'all' ? '' : todoCat });
+    const t = { id: uid('todo'), text, done: false, created: Date.now(), cat: todoCat === 'all' ? '' : todoCat };
+    setField(t, 'due', newDue === null ? viewDue() : newDue);
+    todos.push(t);
     save(TODOS_KEY, todos);
     input.value = '';
+    newDue = null;
     renderTodos();
+    if (!inTodoView(t)) showToast(dueOf(t) ? 'Added to ' + dayLabel(dueOf(t)) : 'Added with no date');
     return false;
   }
   function toggleTodo(id) {
     const t = todos.find(x => x.id === id);
     if (!t) return;
-    t.done = !t.done;
-    t.doneAt = t.done ? Date.now() : null;
+    if (t.done) {
+      t.done = false; t.doneAt = null;
+      // Taking back a finished repeat also takes back the round it created.
+      if (t.next) { todos = todos.filter(x => x.id !== t.next || x.done); delete t.next; }
+    } else {
+      t.done = true; t.doneAt = Date.now();
+      const rep = repeatOf(t);
+      if (rep) {
+        const before = todos.slice();
+        const due = nextDue(dueOf(t) || today(), rep, t.rday);
+        t.series = t.series || t.id;
+        // Same id on every device, so finishing it on two phones still makes one next round.
+        t.next = t.series + '@' + due;
+        // Keep only the latest finished round, or a daily task would add a row every day.
+        todos = todos.filter(x => !(x.done && x.series === t.series && x.id !== t.id && x.id !== t.next));
+        if (!todos.some(x => x.id === t.next)) {
+          const n = Object.assign({}, t, { id: t.next, done: false, doneAt: null, due, created: Date.now(), subs: subsOf(t).map(x => Object.assign({}, x, { done: false })) });
+          delete n.next;
+          if (!n.subs.length) delete n.subs;
+          todos.push(n);
+        }
+        const next = t.next;
+        showToast('Done. Next: ' + dayLabel(due), () => {
+          const old = before.filter(x => x.id !== t.id && !todos.some(y => y.id === x.id) && x.done && x.series === t.series);
+          const cur = todos.find(x => x.id === t.id);
+          if (cur && cur.done && cur.next === next) toggleTodo(t.id);
+          if (old.length) { todos = todos.concat(old); save(TODOS_KEY, todos); renderTodos(); }
+        });
+      }
+    }
     save(TODOS_KEY, todos);
     renderTodos();
   }
+  // The day can change while the app sits open.
+  let drawnDay = today();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && today() !== drawnDay) { drawnDay = today(); renderTodos(); }
+  });
   function deleteTodo(id) { todos = todos.filter(t => t.id !== id); save(TODOS_KEY, todos); renderTodos(); }
   function clearDone() {
-    const inView = t => todoCat === 'all' || catOf(t) === todoCat;
-    todos = todos.filter(t => !(t.done && inView(t)));
+    const gone = new Set(doneInView().map(t => t.id));
+    todos = todos.filter(t => !gone.has(t.id));
     save(TODOS_KEY, todos); renderTodos();
   }
 
@@ -2759,7 +3047,7 @@
     let el = null, x0 = 0, y0 = 0, dx = 0, locked = null;
     panel.addEventListener('touchstart', e => {
       const item = e.target.closest('.item');
-      if (!item || item.classList.contains('editing') || e.target.closest('button, input')) { el = null; return; }
+      if (!item || item.classList.contains('editing') || e.target.closest('button, input, .tasks')) { el = null; return; }
       el = item; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; locked = null;
     }, { passive: true });
     panel.addEventListener('touchmove', e => {
@@ -2813,7 +3101,7 @@
     if (!q) { box.innerHTML = '<div class="empty">Search everything</div>'; return; }
     const has = v => String(v || '').toLowerCase().includes(q);
     const groups = [
-      ['To-dos', 'todo', todos.filter(t => has(t.text)).map(t => [t.id, t.text, t.done ? 'Done' : 'Open'])],
+      ['To-dos', 'todo', todos.filter(t => has(t.text) || subsOf(t).some(x => has(x.text))).map(t => [t.id, t.text, t.done ? 'Done' : dueOf(t) ? dayLabel(dueOf(t)) : 'Open'])],
       ['Shows', 'shows', shows.filter(s => has(s.title)).map(s => [s.id, s.title, ({ 'not-started': 'Up next', watching: 'Watching', completed: 'Done', rewatched: 'Rewatched' })[showStatus(s.id)]])],
       ['Books', 'books', books.filter(b => has(b.title) || has(b.author)).map(b => [b.id, b.title, [b.author, ({ want: 'Up next', reading: 'Reading', finished: 'Finished' })[bookStatus(b)]].filter(Boolean).join(' · ')])],
       ['Games', 'games', games.filter(g => has(g.title)).map(g => [g.id, g.title, [g.platform, ({ backlog: 'Backlog', playing: 'Playing', beaten: 'Beaten', hundred: '100%' })[gameStatus(g)]].filter(Boolean).join(' · ')])],
@@ -2841,6 +3129,7 @@
       document.querySelectorAll(`[data-chips="${kind}"] .chip`).forEach(c => c.classList.toggle('active', c.dataset.filter === 'all'));
       ({ show: renderShows, book: renderBooks, game: renderGames })[kind]();
     }
+    if (tab === 'todo') { todoCat = 'all'; setTodoView('all'); }
     setTab(tab);
     const target = document.querySelector(`#panel-${tab} [data-id="${CSS.escape(id)}"]`);
     if (target) {
