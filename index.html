@@ -744,7 +744,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.5</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.6</span>
     </div>
   </section>
 
@@ -1337,7 +1337,7 @@
 
   function safeCover(url) {
     if (typeof url === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) && url.length < 400000) return url;
-    return typeof url === 'string' && /^https:\/\/(books\.google\.com|books\.googleusercontent\.com|covers\.openlibrary\.org|static\.tvmaze\.com|s4\.anilist\.co|media\.rawg\.io)\//.test(url) ? url : null;
+    return typeof url === 'string' && /^https:\/\/(books\.google\.com|books\.googleusercontent\.com|covers\.openlibrary\.org|static\.tvmaze\.com|s4\.anilist\.co|media\.kitsu\.app|media\.rawg\.io)\//.test(url) ? url : null;
   }
 
   async function searchGoogle(q, signal) {
@@ -1528,20 +1528,39 @@
   };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  async function anilist(query, variables, signal, tries = 2) {
-    const res = await fetch('https://graphql.anilist.co', {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query, variables })
-    });
-    if (res.status === 429 && tries > 0) {
-      const wait = Math.min(8, toInt(res.headers.get('Retry-After')) || 3);
-      await sleep(wait * 1000);
+  // AniList can block, hang or switch off. After a failure, skip it for 2 minutes so the backups answer right away.
+  let aniDownUntil = 0;
+  async function anilist(query, variables, signal, tries = 1) {
+    if (Date.now() < aniDownUntil) throw new Error('unavailable');
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    if (signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop); }
+    const timer = setTimeout(stop, 6000);
+    let res, data = null;
+    try {
+      res = await fetch('https://graphql.anilist.co', {
+        method: 'POST', signal: ctl.signal, referrerPolicy: 'strict-origin-when-cross-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query, variables })
+      });
+      if (res.ok) data = await res.json();
+    } catch (e) {
+      if (signal && signal.aborted) throw e;   // the user kept typing, not a failure
+      aniDownUntil = Date.now() + 120000;
+      throw new Error(e.name === 'AbortError' ? 'timed out' : 'unreachable');
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', stop);
+    }
+    if (res.status === 429) {
+      if (tries <= 0) throw new Error('busy (rate limit)');
+      await sleep(Math.min(8, toInt(res.headers.get('Retry-After')) || 3) * 1000);
       return anilist(query, variables, signal, tries - 1);
     }
-    if (res.status === 429) throw new Error('AniList busy (rate limit)');
-    if (!res.ok) throw new Error('AniList ' + res.status);
-    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 403 || res.status >= 500) aniDownUntil = Date.now() + 120000;
+      throw new Error('error ' + res.status);
+    }
     if (data.errors && data.errors.length) throw new Error(data.errors[0].message);
     return data.data;
   }
@@ -1549,7 +1568,7 @@
   async function searchAnilist(q, signal) {
     const data = await anilist(`query ($s: String) { Page(perPage: 10) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) {
       id title { english romaji } episodes duration status seasonYear format coverImage { medium }
-      relations { edges { relationType node { id type format } } } } } }`, { s: q }, signal);
+      relations { edges { relationType node { id type format } } } } } }`, { s: q }, signal, 0);
     const list = (data && data.Page && data.Page.media) || [];
     const ids = new Set(list.map(m => m.id));
     // A later season points back to an earlier one with a PREQUEL relation. If that earlier
@@ -1568,21 +1587,75 @@
     })).filter(r => r.title);
   }
 
-  // AniList goes down for long stretches. When it fails, search TVmaze instead, animated shows only when there are any.
-  async function animeWithFallback(search, q, signal) {
-    try { return await search(q, signal); }
-    catch (e) {
-      if (e.name === 'AbortError') throw e;
-      let list;
-      try { list = await searchTvmaze(q, signal); }
-      catch (e2) {
-        if (e2.name === 'AbortError') throw e2;
-        throw new Error('AniList: ' + e.message + ' / TVmaze: ' + e2.message);
-      }
-      const anime = list.filter(x => x.anime);
-      return anime.length ? anime : list;
-    }
+  // Kitsu: backup for manga, and for anime TVmaze doesn't list (movies).
+  async function kitsuGet(path, signal) {
+    const res = await fetch('https://kitsu.io/api/edge/' + path, { signal });
+    if (!res.ok) throw new Error('error ' + res.status);
+    return res.json();
   }
+  async function searchKitsu(kind, q, signal) {
+    const d = await kitsuGet(kind + '?page[limit]=6&filter[text]=' + encodeURIComponent(q) + (kind === 'manga' ? '&include=staff.person' : ''), signal);
+    const inc = {};
+    (d.included || []).forEach(x => { inc[x.type + x.id] = x; });
+    const authorOf = m => {
+      const refs = (m.relationships && m.relationships.staff && m.relationships.staff.data) || [];
+      const st = refs.map(x => inc[x.type + x.id]).find(x => x && /story|art|original/i.test((x.attributes && x.attributes.role) || ''));
+      const ref = st && st.relationships && st.relationships.person && st.relationships.person.data;
+      const person = ref && inc[ref.type + ref.id];
+      return (person && person.attributes && person.attributes.name) || '';
+    };
+    return (d.data || []).map(m => {
+      const a = m.attributes || {}, t = a.titles || {};
+      return {
+        src: 'kitsu', kind, id: m.id, title: t.en || t.en_us || a.canonicalTitle || t.en_jp || '',
+        image: a.posterImage ? a.posterImage.small || a.posterImage.medium : null,
+        episodes: a.episodeCount || null, minutes: a.episodeLength || null, airing: a.status === 'current',
+        chapters: a.chapterCount || null, author: authorOf(m),
+        meta: [stripYear(a.startDate), (a.subtype || '').toUpperCase(), a.chapterCount ? a.chapterCount + ' ch' : '', a.episodeCount ? a.episodeCount + ' ep' : ''].filter(Boolean).join(' · ')
+      };
+    }).filter(x => x.title);
+  }
+
+  // Main characters for a result from a backup source (AniList results already carry theirs).
+  async function backupLeads(r) {
+    if (r.src === 'tvmaze') {
+      const res = await fetch('https://api.tvmaze.com/shows/' + r.id + '/cast');
+      if (!res.ok) throw new Error('TVmaze ' + res.status);
+      const seen = new Set();
+      return (await res.json()).map(c => c.character).filter(c => c && c.name && !seen.has(c.name) && seen.add(c.name)).slice(0, 2)
+        .map(c => ({ name: c.name, photo: c.image ? (c.image.medium || '').replace(/^http:/, 'https:') : null }));
+    }
+    const d = await kitsuGet(r.kind + '/' + r.id + '/characters?include=character&sort=role&page[limit]=2');
+    const inc = {};
+    (d.included || []).forEach(x => { inc[x.id] = x.attributes || {}; });
+    return (d.data || []).filter(x => x.attributes && x.attributes.role === 'main')
+      .map(x => inc[((x.relationships.character || {}).data || {}).id]).filter(c => c && c.canonicalName)
+      .map(c => ({ name: c.canonicalName, photo: c.image ? c.image.small || c.image.medium : null }));
+  }
+
+  // Try each source in order. Errors are only shown when every source failed.
+  async function firstThatWorks(sources, signal) {
+    const errs = [];
+    let ok = false;
+    for (const [name, run] of sources) {
+      try { const list = await run(); ok = true; if (list.length) return list; }
+      catch (e) {
+        if (signal && signal.aborted) throw e;
+        errs.push(name + ' ' + e.message);
+      }
+    }
+    if (ok) return [];
+    throw new Error(errs.join(' / '));
+  }
+  const searchAnimeAny = (main, q, signal) => firstThatWorks([
+    ['AniList', () => main(q, signal)],
+    ['TVmaze', async () => (await searchTvmaze(q, signal)).filter(x => x.anime)],
+    ['Kitsu', () => searchKitsu('anime', q, signal)]
+  ], signal);
+  const searchMangaAny = (q, signal) => firstThatWorks([
+    ['AniList', () => searchAniLib(q, signal)],
+    ['Kitsu', () => searchKitsu('manga', q, signal)]
+  ], signal);
 
   // Walk the PREQUEL chain back to season 1, then the SEQUEL chain forward, collecting TV seasons.
   async function anilistSeasons(startId) {
@@ -1637,42 +1710,46 @@
     return Object.assign({ minutes: show.averageRuntime || show.runtime || null, airing: show.status === 'Running' }, await tvmazeSeasonsFor(show.id));
   }
 
-  async function showDetails(r) {
+  // Title, cover, episodes and seasons for a picked anime or show. Used by the Shows and Anime tabs.
+  async function episodeDetails(r) {
+    if (r.src === 'kitsu') return r;
     if (r.src === 'tvmaze') {
-      try { r = Object.assign({}, r, await tvmazeSeasonsFor(r.id)); }
-      catch (e) { r = Object.assign({}, r, { warn: 'Could not load episodes: ' + e.message }); }
-    } else if (r.src === 'anilist' && SEASON_FORMATS.includes(r.format)) {
-      let done = false;
-      try {
-        const { root, chain } = await anilistSeasons(r.id);
-        const known = chain.length && chain.every(m => m.episodes);
-        r = Object.assign({}, r, {
-          id: root.id,
-          title: aniTitle(root) || r.title,
-          image: (root.coverImage && root.coverImage.medium) || r.image,
-          minutes: root.duration || r.minutes,
-          airing: chain.some(m => m.status === 'RELEASING')
-        });
-        if (known && chain.length > 1) {
-          r.episodes = chain.reduce((a, m) => a + m.episodes, 0);
-          r.seasons = chain.map(m => m.episodes);
-          done = true;
-        } else if (chain.length === 1 && chain[0].episodes) {
-          r.episodes = chain[0].episodes;
-          done = true;
-        }
-      } catch (e) {
-        r = Object.assign({}, r, { warn: 'AniList: ' + e.message });
+      try { return Object.assign({}, r, await tvmazeSeasonsFor(r.id)); }
+      catch (e) { return Object.assign({}, r, { warn: 'Could not load episodes: ' + e.message }); }
+    }
+    if (!SEASON_FORMATS.includes(r.format)) return r;
+    let done = false;
+    try {
+      const { root, chain } = await anilistSeasons(r.id);
+      const known = chain.length && chain.every(m => m.episodes);
+      r = Object.assign({}, r, {
+        id: root.id,
+        title: aniTitle(root) || r.title,
+        image: (root.id !== r.id && root.coverImage && root.coverImage.medium) || r.image,
+        minutes: root.duration || r.minutes,
+        airing: chain.some(m => m.status === 'RELEASING')
+      });
+      if (known) {
+        r.episodes = chain.reduce((a, m) => a + m.episodes, 0);
+        r.seasons = chain.length > 1 ? chain.map(m => m.episodes) : null;
+        done = true;
       }
-      if (!done) {
-        try {
-          const t = await tvmazeAnimeByName(r.title);
-          if (t.episodes) { r = Object.assign({}, r, t, { warn: null }); done = true; }
-        } catch (e) {
-          r.warn = (r.warn ? r.warn + ' / ' : '') + 'TVmaze: ' + e.message;
-        }
+    } catch (e) {
+      r = Object.assign({}, r, { warn: 'AniList ' + e.message });
+    }
+    if (!done) {
+      try {
+        const t = await tvmazeAnimeByName(r.title);
+        if (t.episodes) r = Object.assign({}, r, t, { warn: null });
+      } catch (e) {
+        r.warn = (r.warn ? r.warn + ' / ' : '') + 'TVmaze: ' + e.message;
       }
     }
+    return r;
+  }
+
+  async function showDetails(r) {
+    r = await episodeDetails(r);
     document.getElementById('show-eps').value = r.episodes || '';
     return r;
   }
@@ -1710,9 +1787,9 @@
   }
 
   const lookups = window.lookups = {
-    show: makeLookup({ kind: 'show', search: (q, sig) => formChoice.show.type === 'anime' ? animeWithFallback(searchAnilist, q, sig) : searchTvmaze(q, sig), onPick: showDetails }),
+    show: makeLookup({ kind: 'show', search: (q, sig) => formChoice.show.type === 'anime' ? searchAnimeAny(searchAnilist, q, sig) : searchTvmaze(q, sig), onPick: showDetails }),
     game: makeLookup({ kind: 'game', search: searchGames, onPick: gameDetails }),
-    lib: makeLookup({ kind: 'lib', search: (q, sig) => libEdit && libEdit.kind === 'manga' ? searchAniLib(q, sig) : animeWithFallback(searchAniLib, q, sig), onPick: r => pickAniLib(r) })
+    lib: makeLookup({ kind: 'lib', search: (q, sig) => libEdit && libEdit.kind === 'manga' ? searchMangaAny(q, sig) : searchAnimeAny(searchAniLib, q, sig), onPick: r => pickAniLib(r) })
   };
 
   // ===== GAMES =====
@@ -2318,7 +2395,7 @@
       id title { english romaji } format seasonYear startDate { year } coverImage { large medium } chapters volumes
       episodes duration status relations { edges { relationType node { id type format } } }
       staff(perPage: 3, sort: [RELEVANCE]) { edges { role node { name { full } } } }
-      characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } image { medium } } } } } }`, { s: q, t: type }, signal);
+      characters(role: MAIN, perPage: 4, sort: [ROLE, RELEVANCE]) { nodes { name { full } image { medium } } } } } }`, { s: q, t: type }, signal, 0);
     let list = (data && data.Page && data.Page.media) || [];
     if (type === 'ANIME') {
       // Same rule as the Shows lookup: hide a later season when its earlier season is in the results.
@@ -2341,40 +2418,35 @@
   }
   async function pickAniLib(r) {
     if (!libEdit) return r;
-    if (libEdit.kind === 'anime') {
-      let seasons = null, episodes = r.episodes, title = r.title, minutes = r.minutes, airing = r.airing;
-      if (r.src === 'tvmaze') {
-        try { ({ episodes, seasons } = await tvmazeSeasonsFor(r.id)); }
-        catch (e) { r = Object.assign({}, r, { warn: 'Could not load episodes: ' + e.message }); }
-      } else if (SEASON_FORMATS.includes(r.format)) {
-        try {
-          const { root, chain } = await anilistSeasons(r.id);
-          if (chain.length > 1 && chain.every(m => m.episodes)) {
-            seasons = chain.map(m => m.episodes);
-            episodes = seasons.reduce((a, v) => a + v, 0);
-          }
-          title = aniTitle(root) || title;
-          minutes = root.duration || minutes;
-          airing = chain.some(m => m.status === 'RELEASING');
-        } catch (e) { r = Object.assign({}, r, { warn: 'Could not load all seasons: ' + e.message }); }
-      }
-      r = Object.assign({}, r, { title, episodes, seasons });
-      libEdit.seasons = seasons; libEdit.minutes = minutes; libEdit.airing = airing;
-      document.getElementById('lib-episodes').value = episodes || '';
+    const ed = libEdit, kind = ed.kind;
+    const backup = r.src === 'tvmaze' || r.src === 'kitsu';
+    const [full, leads] = await Promise.all([
+      kind === 'anime' ? episodeDetails(r) : r,
+      backup ? backupLeads(r).catch(() => []) : r.leads || []
+    ]);
+    if (libEdit !== ed || ed.kind !== kind) return full;   // sheet was closed or switched while loading
+    r = full;
+    // Fill a field if it's empty or still holds what the last pick put there. Never overwrite typed text.
+    const auto = ed.auto || (ed.auto = {});
+    const fill = (id, v) => {
+      const el = document.getElementById(id);
+      if (el.value && el.value !== auto[id]) return;
+      el.value = auto[id] = v ? String(v) : '';
+    };
+    if (kind === 'anime') {
+      ed.seasons = r.seasons || null; ed.minutes = r.minutes || null; ed.airing = !!r.airing;
+      document.getElementById('lib-episodes').value = r.episodes || '';
+    } else {
+      fill('lib-author', r.author);
+      fill('lib-chapters', r.chapters);
     }
-    if (r.image) { libEdit.cover = r.image; drawLibCover(); }
-    if (libEdit.kind === 'manga') {
-      const a = document.getElementById('lib-author'), c = document.getElementById('lib-chapters');
-      if (!a.value && r.author) a.value = r.author;
-      if (!c.value && r.chapters) c.value = r.chapters;
-    }
-    libEdit.aniId = r.src === 'tvmaze' ? null : r.id;
+    if (r.image) { ed.cover = r.image; drawLibCover(); }
+    ed.aniId = backup ? null : r.id;
     [1, 2].forEach(n => {
-      const L = (r.leads || [])[n - 1];
-      const inp = document.getElementById('lib-lead' + n);
-      if (!L) return;
-      if (!inp.value) inp.value = L.name;
-      if (!libEdit['p' + n] && safeCover(L.photo)) libEdit['p' + n] = L.photo;
+      const lead = leads[n - 1] || {}, id = 'lib-lead' + n;
+      const photo = safeCover(lead.photo);
+      fill(id, lead.name);
+      if (!ed['p' + n] || ed['p' + n] === auto['p' + n]) ed['p' + n] = auto['p' + n] = photo;
     });
     drawLeadPics();
     return r;
