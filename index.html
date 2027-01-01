@@ -156,6 +156,9 @@
     font-family: var(--px); font-size: calc(12px * var(--fs));
   }
   .toast.show { display: flex; }
+  .save-err { display: none; position: fixed; z-index: 60; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+    background: #B13E53; color: #fff; font-family: var(--body); font-size: calc(15px * var(--fs)); line-height: 1.35; pointer-events: none; }
+  .save-err.show { display: block; }
   .toast button { font-family: var(--px); font-size: calc(12px * var(--fs)); background: var(--accent); color: var(--ink); min-height: 40px; padding: 0 14px; }
 
   /* === SEARCH === */
@@ -744,7 +747,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.8</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.9</span>
     </div>
   </section>
 
@@ -825,6 +828,7 @@
   </div>
 </div>
 
+<div class="save-err" id="save-err" role="alert">Not saved on this phone. Storage is full or blocked. Export a backup in Settings.</div>
 <div class="toast" id="toast"><span id="toast-text"></span><button type="button" id="toast-undo">UNDO</button></div>
 
 <nav class="tabbar">
@@ -913,15 +917,22 @@
       return fallback;
     }
   }
+  // Keys whose last save failed (phone storage full or blocked). The warning stays up until they save.
+  const failedKeys = new Set();
+  function drawSaveErr() { document.getElementById('save-err').classList.toggle('show', failedKeys.size > 0); }
   function save(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
       document.getElementById('sync-time').textContent =
         new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      if (typeof onLocalChange === 'function') onLocalChange(key);
+      if (failedKeys.delete(key)) drawSaveErr();
     } catch (e) {
       console.warn('Could not save ' + key + ':', e.message);
+      failedKeys.add(key);
+      drawSaveErr();
     }
+    // Still sync when this phone is full: the account copy can be saved even if the local one can't.
+    if (typeof onLocalChange === 'function') onLocalChange(key);
   }
   const uid = p => p + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   const esc = str => String(str == null ? '' : str)
@@ -1114,7 +1125,7 @@
         </div>
         ${prog}
         <div class="card-foot">
-          <span class="card-len">${isArr(s.seasons) && s.seasons.length > 1 ? `<span>${s.seasons.length}</span> SEASONS · ` : ''}${s.episodes ? `<span>${s.episodes}</span> EP` : '? EP'}${s.hours ? ` · ~${Math.round(s.hours)}H` : ''}</span>
+          <span class="card-len">${isArr(s.seasons) && s.seasons.length > 1 ? `<span>${s.seasons.length}</span> SEASONS · ` : ''}${s.episodes ? `<span>${s.episodes}</span> EP` : '? EP'}${s.hours ? ` · ~${Math.round(s.hours)}H` : ''} · <button class="text-btn" type="button" data-act="refresh">REFRESH</button></span>
           <div class="status">
             ${SHOW_BTNS.map(([v, icon, label]) =>
               `<button class="st ${st === v ? 'active' : ''}" data-act="status" data-state="${v}" aria-label="${label}">${icon}</button>`).join('')}
@@ -1130,6 +1141,7 @@
     const s = findShow(id);
     if (!s) return;
     const act = btn.dataset.act;
+    if (act === 'refresh') { refreshEpisodes(id, false); return; }
     if (act === 'status') {
       state[id] = btn.dataset.state;
       save(STATE_KEY, state);
@@ -1187,6 +1199,64 @@
     toggleForm('show', false);
     renderShows();
     return false;
+  }
+
+  // ----- Check a saved show for new episodes -----
+  async function latestEpisodes(title, type, aniId) {
+    if (aniId) {
+      const d = await episodeDetails({ id: aniId, title, format: 'TV' });
+      if (!d.episodes) throw new Error(d.warn || 'no episode count');
+      return d;
+    }
+    const list = type === 'anime' ? await searchAnimeAny(searchAnilist, title) : await searchTvmaze(title);
+    const ok = list.filter(x => x.src !== 'anilist' || SEASON_FORMATS.includes(x.format));
+    const key = normTitle(title);
+    const hit = ok.find(x => normTitle(x.title) === key) || (type === 'anime' && key.length >= 5 && ok.find(x => normTitle(x.title).startsWith(key)));
+    if (!hit) throw new Error('no match for that title');
+    const d = await episodeDetails(hit);
+    if (!d.episodes) throw new Error(d.warn || 'no episode count');
+    return d;
+  }
+  // Only ever adds episodes. Returns how many are new.
+  function applyLatest(x, d) {
+    const old = x.episodes || 0;
+    if (d.episodes < old) return 0;
+    x.episodes = d.episodes;
+    x.seasons = d.seasons || null;
+    x.airing = !!d.airing;
+    return d.episodes - old;
+  }
+  const refreshing = new Set();
+  async function refreshEpisodes(id, lib) {
+    if (refreshing.has(id)) return;
+    refreshing.add(id);
+    const find = () => lib ? library.find(x => x.id === id) : findShow(id);
+    const x0 = find();
+    showToast('Checking ' + x0.title + '…');
+    try {
+      const d = await latestEpisodes(x0.title, lib ? 'anime' : x0.type, lib ? x0.aniId : null);
+      const x = find();
+      if (!x) return;
+      const old = x.episodes || 0, added = applyLatest(x, d);
+      const finished = lib ? listOf(x) === 'done' : showDone(x);
+      if (lib) {
+        if (d.minutes) x.minutes = d.minutes;
+        if (added && old && finished) { x.list = 'current'; x.tbr = false; x.current = old; x.startedAt = Date.now(); }
+        save(LIB_KEY, library);
+        renderLibrary();
+      } else {
+        x.hours = Math.round(x.episodes * (d.minutes || (x.type === 'anime' ? 24 : 45)) / 60);
+        save(SHOWS_KEY, shows);
+        if (added && old && finished) {
+          state[id] = 'watching'; progress[id] = old;
+          save(STATE_KEY, state); save(PROGRESS_KEY, progress);
+        }
+        renderShows();
+      }
+      showToast(!added ? 'No new episodes' : added + ' new episode' + (added === 1 ? '' : 's') + (old && finished ? '. Moved to Watching' : ''));
+    } catch (e) {
+      showToast('Could not check: ' + e.message);
+    } finally { refreshing.delete(id); }
   }
 
   function deleteShow(id) {
@@ -2171,7 +2241,7 @@
         </div>
         ${prog}
         <div class="card-foot">
-          <span class="card-len">${isArr(x.seasons) && x.seasons.length > 1 ? `<span>${x.seasons.length}</span> SEASONS · ` : ''}${x.episodes ? `<span>${x.episodes}</span> EP` : '? EP'}${hrs ? ` · ~${Math.round(hrs)}H` : ''} · <button class="text-btn" type="button" data-act="edit">EDIT</button></span>
+          <span class="card-len">${isArr(x.seasons) && x.seasons.length > 1 ? `<span>${x.seasons.length}</span> SEASONS · ` : ''}${x.episodes ? `<span>${x.episodes}</span> EP` : '? EP'}${hrs ? ` · ~${Math.round(hrs)}H` : ''} · <button class="text-btn" type="button" data-act="refresh">REFRESH</button> · <button class="text-btn" type="button" data-act="edit">EDIT</button></span>
           <div class="status">
             ${ANIME_BTNS.map(([v, icon, label]) =>
               `<button class="st ${L === v ? 'active' : ''}" data-act="mstatus" data-state="${v === 'tbr' ? 'not-started' : v === 'current' ? 'watching' : 'completed'}" data-v="${v}" aria-label="${label}">${icon}</button>`).join('')}
@@ -2218,6 +2288,7 @@
     }
     const act = e.target.closest('[data-act]');
     if (!act) return;
+    if (act.dataset.act === 'refresh') { refreshEpisodes(x.id, true); return; }
     if (act.dataset.act === 'mstatus') { setMangaList(x, act.dataset.v); save(LIB_KEY, library); renderLibrary(); return; }
     if (act.dataset.act === 'ep-step' || act.dataset.act === 'ep-set') {
       let n;
@@ -2717,7 +2788,8 @@
 
   let undoFn = null, toastTimer = null;
   function showToast(text, onUndo) {
-    undoFn = onUndo;
+    undoFn = onUndo || null;
+    document.getElementById('toast-undo').style.display = onUndo ? '' : 'none';
     document.getElementById('toast-text').textContent = text;
     document.getElementById('toast').classList.add('show');
     clearTimeout(toastTimer);
@@ -2948,16 +3020,26 @@
   const DATA_KEYS = [SHOWS_KEY, STATE_KEY, PROGRESS_KEY, BOOKS_KEY, GAMES_KEY, TODOS_KEY, CATS_KEY, NOTES_KEY, LIB_KEY, LOOK_KEY];
 
   let session = load(SESSION_KEY, null, isObj);
-  let syncMeta = Object.assign({ syncedAt: null, dirty: false }, load(SYNC_KEY, {}, isObj));
+  // base = fingerprint of every item at the last sync. It tells a merge which side changed what.
+  let editSeq = 0;
+  let syncMeta = Object.assign({ syncedAt: null, dirty: false, base: null }, load(SYNC_KEY, {}, isObj));
   let acct = { step: 'email', email: '', msg: '', err: false, status: 'idle', choice: null };
   let applyingRemote = false, pushTimer = null, syncing = false;
 
   function rawSave(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
-  function setSyncMeta(patch) { Object.assign(syncMeta, patch); rawSave(SYNC_KEY, syncMeta); }
+  function setSyncMeta(patch) {
+    Object.assign(syncMeta, patch);
+    // If data failed to save here, keep the old record on disk so the next open merges again.
+    if (!failedKeys.size) rawSave(SYNC_KEY, syncMeta);
+  }
 
   function onLocalChange(key) {
     if (applyingRemote || !session || !DATA_KEYS.includes(key)) return;
+    editSeq++;
     if (!syncMeta.dirty) setSyncMeta({ dirty: true });
+    schedulePush();
+  }
+  function schedulePush() {
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => syncNow(), 1500);
   }
@@ -3030,46 +3112,146 @@
     renderAll();
   }
 
-  async function pullRemote() {
+  // ----- Merge: compare each item with the last sync, so edits from two devices both survive -----
+  const SYNC_LISTS = ['shows', 'books', 'games', 'todos', 'reminders', 'library', 'cats'];
+  const SYNC_MAPS = ['state', 'progress', 'look'];
+  // Key order differs between the phone and the database, so sort keys before comparing.
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  function hash(v) {
+    const str = canon(v);
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  }
+  const itemKey = v => isObj(v) && v.id ? String(v.id) : typeof v === 'string' ? v : hash(v);
+  const entriesOf = (k, v) => SYNC_LISTS.includes(k) ? (isArr(v) ? v : []).map(x => [itemKey(x), x]) : Object.entries(isObj(v) ? v : {});
+  function fingerprint(d) {
+    const out = {};
+    [...SYNC_LISTS, ...SYNC_MAPS].forEach(k => { out[k] = Object.fromEntries(entriesOf(k, d[k]).map(([id, v]) => [id, hash(v)])); });
+    return out;
+  }
+  const sameData = (a, b) => canon(fingerprint(a)) === canon(fingerprint(b));
+  function mergeData(base, local, remote) {
+    const out = Object.assign({}, local);
+    [...SYNC_LISTS, ...SYNC_MAPS].forEach(k => {
+      if (remote[k] === undefined || remote[k] === null) return;
+      const b = new Map(Object.entries((base && base[k]) || {}));
+      const L = new Map(entriesOf(k, local[k])), R = new Map(entriesOf(k, remote[k]));
+      const keep = new Map();
+      new Set([...L.keys(), ...R.keys()]).forEach(id => {
+        const l = L.has(id) ? hash(L.get(id)) : undefined, rm = R.has(id) ? hash(R.get(id)) : undefined;
+        // Unchanged here: take the account's version (or its delete). Changed here: this device wins. An edit beats a delete.
+        const useRemote = l !== rm && (l === b.get(id) || l === undefined) && !(rm === b.get(id));
+        const src = l === rm ? L : useRemote ? R : L;
+        if (src.has(id)) keep.set(id, src.get(id));
+      });
+      if (SYNC_MAPS.includes(k)) { out[k] = Object.fromEntries(keep); return; }
+      // Keep this device's order. Put items from the other device after the item they follow there.
+      const order = [...L.keys()].filter(id => keep.has(id));
+      let prev = -1;
+      [...R.keys()].filter(id => keep.has(id)).forEach(id => {
+        const at = order.indexOf(id);
+        if (at >= 0) prev = at; else order.splice(++prev, 0, id);
+      });
+      out[k] = order.map(id => keep.get(id));
+    });
+    return out;
+  }
+
+  async function pullRemote(cols = 'data,updated_at') {
     const token = await accessToken();
-    const rows = await sb('/rest/v1/backlog_data?select=data,updated_at', {
+    const rows = await sb('/rest/v1/backlog_data?select=' + cols, {
       headers: { Authorization: 'Bearer ' + token }
     });
     return rows && rows[0] ? rows[0] : null;
   }
 
+  // Replace the account's copy. Only for a new account or when the user picks "keep this phone".
   async function pushLocal() {
     const token = await accessToken();
+    const data = snapshot(), print = fingerprint(data), seq = editSeq;
     const rows = await sb('/rest/v1/backlog_data?on_conflict=user_id', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, Prefer: 'resolution=merge-duplicates,return=representation' },
-      body: JSON.stringify({ user_id: session.user_id, data: snapshot(), updated_at: new Date().toISOString() })
+      body: JSON.stringify({ user_id: session.user_id, data, updated_at: new Date().toISOString() })
     });
-    const row = rows && rows[0];
-    setSyncMeta({ dirty: false, syncedAt: row ? row.updated_at : new Date().toISOString() });
+    markSynced(rows && rows[0] ? rows[0].updated_at : null, print, seq);
   }
 
+  // Save only if nobody else has saved since `version`. Returns the new version, or null if someone has.
+  async function pushIfUnchanged(version, data) {
+    const token = await accessToken();
+    const rows = await sb('/rest/v1/backlog_data?select=updated_at&user_id=eq.' + encodeURIComponent(session.user_id) + '&updated_at=eq.' + encodeURIComponent(version), {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer ' + token, Prefer: 'return=representation' },
+      body: JSON.stringify({ data, updated_at: new Date().toISOString() })
+    });
+    return rows && rows[0] ? rows[0].updated_at : null;
+  }
+
+  // Edits made while a sync was running are still waiting, so stay dirty and go again.
+  function markSynced(version, print, seq) {
+    const more = editSeq !== seq;
+    setSyncMeta({ syncedAt: version, base: print, dirty: more });
+    if (more) schedulePush();
+  }
+
+  async function syncCore() {
+    // Usual case: nobody else has saved since our last sync.
+    if (syncMeta.dirty && syncMeta.syncedAt && syncMeta.base) {
+      const data = snapshot(), print = fingerprint(data), seq = editSeq;
+      const version = await pushIfUnchanged(syncMeta.syncedAt, data);
+      if (version) { markSynced(version, print, seq); return; }
+    }
+    for (let i = 0; i < 4; i++) {
+      if (!syncMeta.dirty && syncMeta.syncedAt && syncMeta.base) {
+        const head = await pullRemote('updated_at');
+        if (head && head.updated_at === syncMeta.syncedAt) return;
+      }
+      const row = await pullRemote();
+      if (!row) { await pushLocal(); return; }
+      const remote = isObj(row.data) ? row.data : {};
+      const seq = editSeq, local = snapshot();
+      // First sync on this build has no base yet. Clean: this phone matched the account at the last sync.
+      // Dirty with an untouched account copy: that copy is the base. Otherwise keep everything from both.
+      const base = syncMeta.base || (!syncMeta.syncedAt ? {} : !syncMeta.dirty ? fingerprint(local) :
+        +new Date(row.updated_at) === +new Date(syncMeta.syncedAt) ? fingerprint(remote) : {});
+      const merged = mergeData(base, local, remote);
+      if (!sameData(merged, local)) applyData(merged);
+      const print = fingerprint(merged);
+      if (sameData(merged, remote)) { markSynced(row.updated_at, print, seq); return; }
+      const version = await pushIfUnchanged(row.updated_at, merged);
+      if (version) { markSynced(version, print, seq); return; }
+      // The other device saved in between. What we just merged came from `remote`, so that is the new base.
+      setSyncMeta({ syncedAt: row.updated_at, base: fingerprint(remote), dirty: true });
+    }
+    throw new Error('another device keeps saving. Will retry.');
+  }
+
+  let syncAgain = false;
   async function syncNow() {
-    if (!session || syncing || acct.choice) return;
+    if (!session || acct.choice) return;
+    if (syncing) { syncAgain = true; return; }
     if (!navigator.onLine) { acct.status = 'offline'; renderAccount(); return; }
     syncing = true; acct.status = 'busy'; renderAccount();
     try {
-      if (syncMeta.dirty) {
-        await pushLocal();
-      } else {
-        const row = await pullRemote();
-        if (!row) await pushLocal();
-        else if (!syncMeta.syncedAt || new Date(row.updated_at) > new Date(syncMeta.syncedAt)) {
-          applyData(row.data);
-          setSyncMeta({ syncedAt: row.updated_at, dirty: false });
-        }
-      }
+      await syncCore();
       acct.status = 'ok'; acct.msg = ''; acct.err = false;
     } catch (e) {
       acct.status = 'bad'; acct.msg = 'Sync failed: ' + e.message; acct.err = true;
     }
     syncing = false;
     renderAccount();
+    if (syncAgain) { syncAgain = false; if (acct.status === 'ok') schedulePush(); }
   }
 
   // First sign-in on this device: decide what happens to data already here.
@@ -3083,7 +3265,7 @@
         await pushLocal();
       } else if (!localHasData()) {
         applyData(row.data);
-        setSyncMeta({ syncedAt: row.updated_at, dirty: false });
+        markSynced(row.updated_at, fingerprint(row.data), editSeq);
       } else {
         acct.choice = row;   // both have data: let the person pick
       }
@@ -3202,7 +3384,7 @@
 
   async function finishSignIn(t) {
     storeSession(t);
-    setSyncMeta({ syncedAt: null, dirty: false });
+    setSyncMeta({ syncedAt: null, dirty: false, base: null });
     try { localStorage.removeItem(GUEST_KEY); } catch (e) {}
     acct.step = 'in'; acct.msg = ''; acct.err = false;
     closeAuth();
@@ -3214,7 +3396,7 @@
     const row = acct.choice;
     acct.choice = null;
     try {
-      if (useAccount) { applyData(row.data); setSyncMeta({ syncedAt: row.updated_at, dirty: false }); }
+      if (useAccount) { applyData(row.data); markSynced(row.updated_at, fingerprint(row.data), editSeq); }
       else await pushLocal();
       acct.status = 'ok';
     } catch (e) { acct.status = 'bad'; acct.msg = 'Sync failed: ' + e.message; acct.err = true; }
@@ -3223,7 +3405,7 @@
 
   async function signOut() {
     if (!confirm('Sign out? Your data stays in your account and is removed from this phone.')) return;
-    try { if (syncMeta.dirty) await pushLocal(); } catch (e) {
+    try { if (syncMeta.dirty) await syncCore(); } catch (e) {
       if (!confirm('Could not save your latest changes to the cloud. Sign out anyway and lose them?')) return;
     }
     try {
@@ -3232,7 +3414,8 @@
     } catch (e) {}
     session = null;
     [SESSION_KEY, SYNC_KEY].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
-    syncMeta = { syncedAt: null, dirty: false };
+    syncMeta = { syncedAt: null, dirty: false, base: null };
+    clearTimeout(pushTimer);
     applyingRemote = true;
     shows = []; state = {}; progress = {}; books = []; games = []; todos = []; notes = [];
     cats = DEFAULT_CATS.slice(); todoCat = 'all'; library = [];
@@ -3315,6 +3498,8 @@
     renderAccount();
     if (!session && !load(GUEST_KEY, false, v => v === true)) openAuth('signin');
     setTab(defaultTab());
+    // Catch edits that were saved here but never marked as waiting to sync.
+    if (session && syncMeta.base && canon(fingerprint(snapshot())) !== canon(syncMeta.base)) syncMeta.dirty = true;
     if (session) syncNow();
   })();
 </script>
