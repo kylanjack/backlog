@@ -744,7 +744,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.4</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.5</span>
     </div>
   </section>
 
@@ -1512,6 +1512,7 @@
       image: s.image && s.image.medium ? s.image.medium.replace(/^http:/, 'https:') : null,
       minutes: s.averageRuntime || s.runtime || null,
       airing: s.status === 'Running',
+      anime: (s.genres || []).includes('Anime') || s.type === 'Animation',
       meta: [stripYear(s.premiered), s.network ? s.network.name : (s.webChannel ? s.webChannel.name : ''), s.status].filter(Boolean).join(' · ')
     }));
   }
@@ -1565,6 +1566,22 @@
       airing: m.status === 'RELEASING',
       meta: [m.seasonYear, m.format, prequelOf(m) ? 'later season, picks up all seasons' : ''].filter(Boolean).join(' · ')
     })).filter(r => r.title);
+  }
+
+  // AniList goes down for long stretches. When it fails, search TVmaze instead, animated shows only when there are any.
+  async function animeWithFallback(search, q, signal) {
+    try { return await search(q, signal); }
+    catch (e) {
+      if (e.name === 'AbortError') throw e;
+      let list;
+      try { list = await searchTvmaze(q, signal); }
+      catch (e2) {
+        if (e2.name === 'AbortError') throw e2;
+        throw new Error('AniList: ' + e.message + ' / TVmaze: ' + e2.message);
+      }
+      const anime = list.filter(x => x.anime);
+      return anime.length ? anime : list;
+    }
   }
 
   // Walk the PREQUEL chain back to season 1, then the SEQUEL chain forward, collecting TV seasons.
@@ -1693,9 +1710,9 @@
   }
 
   const lookups = window.lookups = {
-    show: makeLookup({ kind: 'show', search: (q, sig) => formChoice.show.type === 'anime' ? searchAnilist(q, sig) : searchTvmaze(q, sig), onPick: showDetails }),
+    show: makeLookup({ kind: 'show', search: (q, sig) => formChoice.show.type === 'anime' ? animeWithFallback(searchAnilist, q, sig) : searchTvmaze(q, sig), onPick: showDetails }),
     game: makeLookup({ kind: 'game', search: searchGames, onPick: gameDetails }),
-    lib: makeLookup({ kind: 'lib', search: (q, sig) => searchAniLib(q, sig), onPick: r => pickAniLib(r) })
+    lib: makeLookup({ kind: 'lib', search: (q, sig) => libEdit && libEdit.kind === 'manga' ? searchAniLib(q, sig) : animeWithFallback(searchAniLib, q, sig), onPick: r => pickAniLib(r) })
   };
 
   // ===== GAMES =====
@@ -2326,7 +2343,10 @@
     if (!libEdit) return r;
     if (libEdit.kind === 'anime') {
       let seasons = null, episodes = r.episodes, title = r.title, minutes = r.minutes, airing = r.airing;
-      if (SEASON_FORMATS.includes(r.format)) {
+      if (r.src === 'tvmaze') {
+        try { ({ episodes, seasons } = await tvmazeSeasonsFor(r.id)); }
+        catch (e) { r = Object.assign({}, r, { warn: 'Could not load episodes: ' + e.message }); }
+      } else if (SEASON_FORMATS.includes(r.format)) {
         try {
           const { root, chain } = await anilistSeasons(r.id);
           if (chain.length > 1 && chain.every(m => m.episodes)) {
@@ -2348,9 +2368,9 @@
       if (!a.value && r.author) a.value = r.author;
       if (!c.value && r.chapters) c.value = r.chapters;
     }
-    libEdit.aniId = r.id;
+    libEdit.aniId = r.src === 'tvmaze' ? null : r.id;
     [1, 2].forEach(n => {
-      const L = r.leads[n - 1];
+      const L = (r.leads || [])[n - 1];
       const inp = document.getElementById('lib-lead' + n);
       if (!L) return;
       if (!inp.value) inp.value = L.name;
