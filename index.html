@@ -744,7 +744,7 @@
         <button class="text-btn" onclick="resetLook()">Reset look</button>
         <button class="text-btn danger" onclick="resetAll()">Reset all data</button>
       </div>
-      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.7</span>
+      <span class="field-label">Last saved: <span id="sync-time">—</span> · Build 5.8</span>
     </div>
   </section>
 
@@ -1512,6 +1512,7 @@
       image: s.image && s.image.medium ? s.image.medium.replace(/^http:/, 'https:') : null,
       minutes: s.averageRuntime || s.runtime || null,
       airing: s.status === 'Running',
+      year: toInt(stripYear(s.premiered)) || null,
       anime: (s.genres || []).includes('Anime') || s.type === 'Animation',
       meta: [stripYear(s.premiered), s.network ? s.network.name : (s.webChannel ? s.webChannel.name : ''), s.status].filter(Boolean).join(' · ')
     }));
@@ -1660,7 +1661,7 @@
   // Walk the PREQUEL chain back to season 1, then the SEQUEL chain forward, collecting TV seasons.
   async function anilistSeasons(startId) {
     const Q = `query ($id: Int) { Media(id: $id, type: ANIME) {
-      id title { english romaji } episodes duration status format coverImage { medium }
+      id title { english romaji } episodes duration status format seasonYear nextAiringEpisode { episode } coverImage { medium }
       relations { edges { relationType node { id type format } } } } }`;
     const cache = {};
     const get = async id => {
@@ -1702,12 +1703,23 @@
     return { episodes: eps.length || null, seasons: seasons.length > 1 ? seasons : null };
   }
 
-  // Fallback for anime when AniList can't give the season chain: TVmaze lists most anime as one show.
-  async function tvmazeAnimeByName(name) {
-    const res = await fetch('https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(name));
-    if (!res.ok) throw new Error('TVmaze ' + res.status);
-    const show = await res.json();
-    return Object.assign({ minutes: show.averageRuntime || show.runtime || null, airing: show.status === 'Running' }, await tvmazeSeasonsFor(show.id));
+  // Fallback for anime when AniList can't give the episode counts: TVmaze lists most anime as one show.
+  // Only accept an animated show with the same title (or title start plus year). TVmaze's own best guess
+  // for "DAN DA DAN" is a donut show.
+  const normTitle = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  async function tvmazeAnimeByName(names, year) {
+    const want = [...new Set(names.filter(Boolean))];
+    const keys = want.map(normTitle).filter(Boolean);
+    for (const name of want) {
+      const list = (await searchTvmaze(name)).filter(x => x.anime);
+      const hit = list.find(x => keys.includes(normTitle(x.title))) ||
+        list.find(x => year && x.year === year && keys.some(k => {
+          const t = normTitle(x.title);
+          return Math.min(k.length, t.length) >= 4 && (k.startsWith(t) || t.startsWith(k));
+        }));
+      if (hit) return Object.assign({ minutes: hit.minutes, airing: hit.airing }, await tvmazeSeasonsFor(hit.id));
+    }
+    throw new Error('no match');
   }
 
   // Title, cover, episodes and seasons for a picked anime or show. Used by the Shows and Anime tabs.
@@ -1718,31 +1730,39 @@
       catch (e) { return Object.assign({}, r, { warn: 'Could not load episodes: ' + e.message }); }
     }
     if (!SEASON_FORMATS.includes(r.format)) return r;
-    let done = false;
+    let done = false, names = [r.title], year = null, aired = null;
     try {
       const { root, chain } = await anilistSeasons(r.id);
-      const known = chain.length && chain.every(m => m.episodes);
+      // Announced seasons have no episode count yet, so leave them out.
+      const released = chain.filter(m => m.status !== 'NOT_YET_RELEASED');
+      const list = released.length ? released : chain;
+      names = [root.title && root.title.english, root.title && root.title.romaji, r.title];
+      year = root.seasonYear || null;
       r = Object.assign({}, r, {
         id: root.id,
         title: aniTitle(root) || r.title,
         image: (root.id !== r.id && root.coverImage && root.coverImage.medium) || r.image,
         minutes: root.duration || r.minutes,
-        airing: chain.some(m => m.status === 'RELEASING')
+        airing: list.some(m => m.status === 'RELEASING'),
+        episodes: null, seasons: null
       });
-      if (known) {
-        r.episodes = chain.reduce((a, m) => a + m.episodes, 0);
-        r.seasons = chain.length > 1 ? chain.map(m => m.episodes) : null;
-        done = true;
+      // For a season with no final count, use the episodes aired so far.
+      const counts = list.map(m => m.episodes || (m.nextAiringEpisode ? m.nextAiringEpisode.episode - 1 : 0));
+      if (counts.length && counts.every(n => n > 0)) {
+        aired = { episodes: counts.reduce((a, n) => a + n, 0), seasons: counts.length > 1 ? counts : null };
+        if (list.every(m => m.episodes)) { Object.assign(r, aired); done = true; }
       }
     } catch (e) {
       r = Object.assign({}, r, { warn: 'AniList ' + e.message });
     }
     if (!done) {
       try {
-        const t = await tvmazeAnimeByName(r.title);
-        if (t.episodes) r = Object.assign({}, r, t, { warn: null });
+        const t = await tvmazeAnimeByName(names, year);
+        if (!t.episodes) throw new Error('no episodes');
+        r = Object.assign({}, r, t, { warn: null, minutes: t.minutes || r.minutes });
       } catch (e) {
-        r.warn = (r.warn ? r.warn + ' / ' : '') + 'TVmaze: ' + e.message;
+        if (aired) Object.assign(r, aired, { warn: null });
+        else if (!r.episodes) r.warn = (r.warn ? r.warn + ' / ' : '') + 'TVmaze ' + e.message;
       }
     }
     return r;
